@@ -125,6 +125,32 @@ class ViolenceApplication : Application(), SingletonImageLoader.Factory, Configu
         // nothing that runs after startup can see any of them half open.
         val backgroundInit = thread(name = "startup-init") {
             SourceRegistry.init(this)
+            com.music.violence.data.lyrics.LyricsRepository.addonLyricsProvider = { title, artist, album, durationMs ->
+                val sec = (durationMs / 1000L).toInt().takeIf { it > 0 }
+                val sources = SourceRegistry.active().filterIsInstance<com.music.violence.data.sources.AddonSource>()
+                var resolved: List<com.music.violence.data.lyrics.LyricLine>? = null
+                for (addon in sources) {
+                    val answer = runCatching { addon.lyrics(title, artist, album, sec) }.getOrNull() ?: continue
+                    val synced = answer.syncedLyrics?.takeIf { it.isNotBlank() }
+                        ?.let { com.music.violence.data.lyrics.LrcLib.parseLrc(it) }
+                        ?.takeIf { it.isNotEmpty() }
+                    if (synced != null) {
+                        resolved = synced
+                        break
+                    }
+                    val plain = answer.plainLyrics?.takeIf { it.isNotBlank() }
+                        ?.lineSequence()
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        ?.map { com.music.violence.data.lyrics.LyricLine(0L, it) }
+                        ?.toList()
+                        ?.takeIf { it.isNotEmpty() }
+                    if (plain != null && resolved == null) {
+                        resolved = plain
+                    }
+                }
+                resolved
+            }
             AndroidStreamHooks.initInnerTubeX(this)
             // Its own directory: canvas clips are looping video, not audio, and
             // belong in a cache AudioCache's own limit and eviction policy were

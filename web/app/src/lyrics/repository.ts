@@ -189,6 +189,26 @@ export async function lookupLyrics(track: LyricsTrack, { only, onSource }: Looku
     else plain ??= found;
   }
   winner ??= lineSynced ?? plain;
+  if (!winner) {
+    const [{ useAddonStore }, { fetchAddonLyrics }, { parseLrc, plainLines }] = await Promise.all([
+      import('@/playback/addons/addonStore'),
+      import('@/playback/addons/addonClient'),
+      import('./parse'),
+    ]);
+    const addons = useAddonStore.getState().addons.filter((a) => a.enabled);
+    for (const addon of addons) {
+      const hit = await fetchAddonLyrics(addon, query.title, query.artist, query.album, query.durationMs / 1000);
+      const lines = hit?.syncedLyrics
+        ? parseLrc(hit.syncedLyrics)
+        : hit?.plainLyrics
+          ? plainLines(hit.plainLyrics)
+          : [];
+      if (lines.length) {
+        winner = toResult('lrclib', { lines, ttml: null });
+        break;
+      }
+    }
+  }
   cache.set(key, { at: Date.now(), result: winner });
   return winner;
 }

@@ -110,19 +110,25 @@ data class AddonManifest(
 @Serializable
 data class AddonSetting(
     @SerialName("key") val key: String = "",
+    @SerialName("type") val type: String = "",
+    @SerialName("label") val label: String = "",
+    @SerialName("help") val help: String = "",
     @SerialName("default") val default: JsonElement? = null,
     @SerialName("options") val options: List<AddonSettingOption> = emptyList(),
 ) {
     /** [default] as the string that would go in a query parameter, or null. */
     val defaultValue: String? get() = default?.asQueryValue()
+    val displayLabel: String get() = label.ifBlank { key }
 }
 
-/** One choice in a select. Only the value travels; the label is the host's to draw. */
+/** One choice in a select. */
 @Serializable
 data class AddonSettingOption(
     @SerialName("value") val value: JsonElement? = null,
+    @SerialName("label") val label: String = "",
 ) {
     val stringValue: String? get() = value?.asQueryValue()
+    val displayLabel: String get() = label.ifBlank { stringValue.orEmpty() }
 }
 
 // ── Search ───────────────────────────────────────────────────────────────

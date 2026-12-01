@@ -3,6 +3,7 @@ package com.music.violence.share
 import android.content.Context
 import android.content.SharedPreferences
 import com.music.violence.data.profile.ProfileCardCodec
+import com.music.violence.data.share.AddonLinkCodec
 import com.music.violence.data.share.IncomingLink
 import com.music.violence.data.share.IncomingLinks
 import com.music.violence.data.share.PlaylistLinks
@@ -75,6 +76,9 @@ object RecentShares {
             )
             is IncomingLink.Profile -> RecentShare(
                 sent, "profile", link.card.displayName, null, now, ProfileCardCodec.toUri(link.card),
+            )
+            is IncomingLink.Addon -> RecentShare(
+                sent, "addon", link.ref.name ?: "Addon", null, now, AddonLinkCodec.toUri(link.ref.url, link.ref.name),
             )
             else -> return
         }

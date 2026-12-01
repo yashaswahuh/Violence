@@ -38,7 +38,7 @@ class AddonSource(
     override val kind: SourceKind get() = config.kind
     override val displayName: String get() = config.displayName
 
-    private val client = AddonClient(config.baseUrl)
+    private val client = AddonClient(config.baseUrl) { live.userSettings }
 
     /**
      * Rows this addon has recently handed over, by their own track id.
@@ -158,6 +158,18 @@ class AddonSource(
      */
     suspend fun manifestName(): String? =
         if (shutOut("its name")) null else client.manifest().getOrNull()?.displayName?.ifBlank { null }
+
+    suspend fun manifestOrNull(): AddonManifest? =
+        if (shutOut("its manifest")) null else client.manifest().getOrNull()
+
+    suspend fun lyrics(title: String, artist: String, album: String?, durationSec: Int?) =
+        if (shutOut("lyrics")) null else client.lyrics(title, artist, album, durationSec)
+
+    suspend fun canvas(title: String, artist: String) =
+        if (shutOut("canvas")) null else client.canvas(title, artist)
+
+    suspend fun autoeq(query: String = "") =
+        if (shutOut("autoeq")) null else client.autoeq(query)
 
     // ── Search ────────────────────────────────────────────────────────────
 

@@ -362,6 +362,33 @@ private class DesktopModuleEngine(
     }
 }
 
+internal object DesktopLocalAddonStorage {
+    const val SCHEME = "local-addon://"
+
+    private val dir: java.io.File by lazy {
+        java.io.File(System.getProperty("user.home"), ".violence/addons").apply { mkdirs() }
+    }
+
+    fun idFromUrl(url: String): String? =
+        url.takeIf { it.startsWith(SCHEME) }?.removePrefix(SCHEME)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun save(id: String, jsCode: String) {
+        dir.mkdirs()
+        java.io.File(dir, "${safeId(id)}.js").writeText(jsCode, Charsets.UTF_8)
+    }
+
+    fun read(id: String): String? {
+        val f = java.io.File(dir, "${safeId(id)}.js")
+        return if (f.isFile) f.readText(Charsets.UTF_8) else null
+    }
+
+    fun delete(id: String) {
+        java.io.File(dir, "${safeId(id)}.js").delete()
+    }
+
+    private fun safeId(id: String): String = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+}
+
 private class DesktopModuleManager {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -374,6 +401,19 @@ private class DesktopModuleManager {
 
     suspend fun modules(indexUrl: String): Result<List<DesktopSpineModule>> = withContext(Dispatchers.IO) {
         runCatching {
+            DesktopLocalAddonStorage.idFromUrl(indexUrl)?.let { localId ->
+                val js = DesktopLocalAddonStorage.read(localId)
+                    ?: error("Local module script missing for $localId")
+                check(js.isNotBlank()) { "Local module script is empty" }
+                return@runCatching listOf(
+                    DesktopSpineModule(
+                        id = "local_$localId",
+                        name = "Local JS Module",
+                        download = indexUrl,
+                        declaredTags = listOf("LOSSLESS", "FLAC"),
+                    ),
+                )
+            }
             cachedIndex?.takeIf { it.first == indexUrl }?.second?.let { return@runCatching it }
             val response = DesktopModuleHttp.get(indexUrl)
             check(response.status in 200..299) { "Module index returned HTTP ${response.status}" }
@@ -402,10 +442,17 @@ private class DesktopModuleManager {
             runCatching {
                 val key = moduleKey(indexUrl, module.id)
                 engines[key]?.let { return@runCatching it }
-                val downloadUrl = URI.create(indexUrl).resolve(module.download).toString()
-                val response = DesktopModuleHttp.get(downloadUrl)
-                check(response.status in 200..299) { "Module ${module.id} returned HTTP ${response.status}" }
-                val engine = DesktopModuleEngine(response.body, URI.create(downloadUrl).resolve(".").toString())
+                val localId = DesktopLocalAddonStorage.idFromUrl(module.download)
+                val engine = if (localId != null) {
+                    val body = DesktopLocalAddonStorage.read(localId)
+                        ?: error("Local module script missing for $localId")
+                    DesktopModuleEngine(body, "")
+                } else {
+                    val downloadUrl = URI.create(indexUrl).resolve(module.download).toString()
+                    val response = DesktopModuleHttp.get(downloadUrl)
+                    check(response.status in 200..299) { "Module ${module.id} returned HTTP ${response.status}" }
+                    DesktopModuleEngine(response.body, URI.create(downloadUrl).resolve(".").toString())
+                }
                 engines[key] = engine
                 locks.putIfAbsent(key, Mutex())
                 engine

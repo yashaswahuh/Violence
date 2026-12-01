@@ -75,3 +75,6 @@ DESKTOP.md
 # Distribution outputs (installers, packages)
 /dist/
 /desktopApp/dist/
+
+# Private custom BitChord-style addon server & modules
+/vi-addon/

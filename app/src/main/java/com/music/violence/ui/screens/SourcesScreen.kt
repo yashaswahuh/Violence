@@ -946,13 +946,53 @@ internal fun SourceEditorAlert(
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
     onDelete: () -> Unit,
+    onOpenSettings: ((SourceConfig, com.music.violence.data.sources.addon.AddonManifest) -> Unit)? = null,
+    onShareAddon: ((SourceConfig) -> Unit)? = null,
     scope: kotlinx.coroutines.CoroutineScope,
 ) {
+    val context = LocalContext.current
     val isNew = SourceRegistry.config(config.id) == null
     var baseUrl by remember { mutableStateOf(config.baseUrl) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusIsGood by remember { mutableStateOf(false) }
+    var loadedManifest by remember(config.id) {
+        mutableStateOf<com.music.violence.data.sources.addon.AddonManifest?>(null)
+    }
+
+    LaunchedEffect(config.id, isNew) {
+        if (!isNew && config.kind == SourceKind.ADDON) {
+            val source = SourceRegistry.instance(config.id) as? AddonSource
+            loadedManifest = withContext(Dispatchers.IO) { runCatching { source?.manifestOrNull() }.getOrNull() }
+        }
+    }
+
+    val importJsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Local Module"
+                    val code = context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                        ?: error("Could not read selected file")
+                    SourceRegistry.importLocalJs(name, code).getOrThrow()
+                }
+            }
+            imported.fold(
+                onSuccess = {
+                    statusIsGood = true
+                    status = "Imported ${it.displayName}"
+                    onSaved()
+                },
+                onFailure = {
+                    statusIsGood = false
+                    status = it.message ?: "Could not import module"
+                },
+            )
+        }
+    }
 
     val connected = stringResource(R.string.connected)
     val unreadable = stringResource(R.string.source_unrecognised)
@@ -1027,6 +1067,22 @@ internal fun SourceEditorAlert(
         }
     }
 
+    val extraActions = buildList {
+        if (isNew) {
+            add("Import .js module file" to {
+                importJsLauncher.launch(arrayOf("application/javascript", "text/javascript", "text/plain", "*/*"))
+            })
+        } else {
+            val m = loadedManifest
+            if (m != null && m.settings.isNotEmpty() && onOpenSettings != null) {
+                add("Addon settings" to { onOpenSettings(config, m) })
+            }
+            if (config.kind == SourceKind.ADDON && config.baseUrl.startsWith("http") && onShareAddon != null) {
+                add("Share addon link & QR" to { onShareAddon(config) })
+            }
+        }
+    }
+
     AddonEditorAlert(
         hazeState = hazeState,
         title = if (isNew) {
@@ -1048,6 +1104,7 @@ internal fun SourceEditorAlert(
         onTest = { run(thenSave = false) },
         onSave = { run(thenSave = true) },
         onRemove = if (isNew) null else onDelete,
+        extraActions = extraActions,
         onDismiss = onDismiss,
     )
 }

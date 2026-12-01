@@ -711,6 +711,9 @@ private fun ViolenceApp(
     // background at all. Hosting it here also puts the scrim over the tab bar
     // and the mini player, like every other alert in the app.
     var editingSource by remember { mutableStateOf<SourceConfig?>(null) }
+    var addonSettingsTarget by remember {
+        mutableStateOf<Pair<SourceConfig, com.music.violence.data.sources.addon.AddonManifest>?>(null)
+    }
     var confirmJioSaavn by remember { mutableStateOf(false) }
     var confirmBitPerfect by remember { mutableStateOf<BitPerfectMode?>(null) }
     var confirmFixedVolume by remember { mutableStateOf(false) }
@@ -5688,6 +5691,63 @@ private fun ViolenceApp(
                     onFinished = { IncomingLinkHub.handled() },
                     onCancel = { IncomingLinkHub.dismiss() },
                 )
+                is IncomingLink.Addon -> {
+                    val addScope = rememberCoroutineScope()
+                    var busy by remember(link.ref) { mutableStateOf(false) }
+                    val displayUrl = remember(link.ref) {
+                        com.music.violence.data.sources.addon.AddonClient.redact(link.ref.url)
+                    }
+                    ConfirmationAlert(
+                        hazeState = hazeState,
+                        title = link.ref.name ?: "Add Custom Addon",
+                        description = "Add addon from $displayUrl? Only add addon links from sources you trust.",
+                        confirmLabel = if (busy) stringResource(R.string.testing) else "Add addon",
+                        onConfirm = {
+                            if (busy) return@ConfirmationAlert
+                            busy = true
+                            addScope.launch {
+                                val identified = withContext(Dispatchers.IO) {
+                                    SourceRegistry.identify(link.ref.url)
+                                }
+                                busy = false
+                                identified.fold(
+                                    onSuccess = { candidate ->
+                                        val existing = SourceRegistry.duplicateOf(candidate.baseUrl)
+                                        if (existing != null) {
+                                            Toast.makeText(
+                                                context,
+                                                "Already added as ${existing.displayName}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        } else {
+                                            val labeled = if (!link.ref.name.isNullOrBlank() && candidate.label.isBlank()) {
+                                                candidate.copy(label = link.ref.name!!)
+                                            } else {
+                                                candidate
+                                            }
+                                            SourceRegistry.add(labeled)
+                                            Toast.makeText(
+                                                context,
+                                                "Added ${labeled.displayName}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        IncomingLinkHub.handled()
+                                    },
+                                    onFailure = { err ->
+                                        Toast.makeText(
+                                            context,
+                                            err.message ?: "Could not add addon",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                        IncomingLinkHub.dismiss()
+                                    },
+                                )
+                            }
+                        },
+                        onDismiss = { if (!busy) IncomingLinkHub.dismiss() },
+                    )
+                }
                 else -> Unit
             }
         }
@@ -6092,7 +6152,25 @@ private fun ViolenceApp(
                     SourceRegistry.remove(config.id)
                     editingSource = null
                 },
+                onOpenSettings = { target, manifest ->
+                    editingSource = null
+                    addonSettingsTarget = target to manifest
+                },
+                onShareAddon = { target ->
+                    editingSource = null
+                    shareItem = ShareItem.AddonItem(target.baseUrl, target.displayName)
+                },
                 scope = scope,
+            )
+        }
+
+        addonSettingsTarget?.let { (target, manifest) ->
+            com.music.violence.ui.components.AddonSettingsSheet(
+                title = target.displayName,
+                manifest = manifest,
+                initialValues = target.userSettings,
+                onSave = { updated -> SourceRegistry.updateSettings(target.id, updated) },
+                onDismiss = { addonSettingsTarget = null },
             )
         }
 

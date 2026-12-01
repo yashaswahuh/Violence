@@ -11,6 +11,7 @@ import {
   type Capability,
 } from '@bitchord/shared/bridge';
 import * as discord from '../lib/discord';
+import { addonFetch, grantedAddonOrigins, requestAddonOrigins } from '../lib/addonFetch';
 import { grantedOrigins, lyricsFetch, requestOrigins } from '../lib/lyricsFetch';
 import { installRules } from '../lib/rules';
 import { authState, invalidateAccounts, isSessionCookie, selectChannel, setConnected } from '../lib/ytAuth';
@@ -24,7 +25,7 @@ const ALLOWED_ORIGINS = new Set(__SITE_ORIGINS__);
 const OWN_ORIGIN = new URL(browser.runtime.getURL('/')).origin;
 
 /** Grows as each phase lands its methods; Discord only in builds that include it. */
-const CAPABILITIES: Capability[] = ['yt', 'yt.auth', 'yt.stats', 'lyrics', 'spotify', ...(discord.AVAILABLE ? (['discord'] as const) : [])];
+const CAPABILITIES: Capability[] = ['yt', 'yt.auth', 'yt.stats', 'addon', 'lyrics', 'spotify', ...(discord.AVAILABLE ? (['discord'] as const) : [])];
 
 function originOf(sender: Browser.runtime.MessageSender): string | null {
   if (sender.origin) return sender.origin;
@@ -87,6 +88,15 @@ async function handle(request: BridgeRequest): Promise<BridgeResponse> {
         broadcast({ event: 'yt.authState', data: state });
         return okResponse<'yt.setConnected'>(request.id, state);
       }
+      case 'addon.fetch':
+        return okResponse<'addon.fetch'>(request.id, await addonFetch((request as BridgeRequest<'addon.fetch'>).params));
+      case 'addon.permissions':
+        return okResponse<'addon.permissions'>(request.id, {
+          granted: await grantedAddonOrigins((request as BridgeRequest<'addon.permissions'>).params.origins ?? []),
+        });
+      case 'addon.requestPermissions':
+        await requestAddonOrigins((request as BridgeRequest<'addon.requestPermissions'>).params.origins ?? []);
+        return okResponse<'addon.requestPermissions'>(request.id, {});
       case 'lyrics.fetch':
         return okResponse<'lyrics.fetch'>(request.id, await lyricsFetch((request as BridgeRequest<'lyrics.fetch'>).params));
       case 'lyrics.permissions':

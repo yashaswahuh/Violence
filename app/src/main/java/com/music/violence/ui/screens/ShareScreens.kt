@@ -215,12 +215,14 @@ fun ShareSheet(item: ShareItem, onDismiss: () -> Unit, startWithQr: Boolean = fa
         is ShareItem.PlaylistItem -> item.ref.title
         is ShareItem.ProfileItem -> item.card.displayName
         is ShareItem.JamItem -> stringResource(R.string.share_jam_label) + " " + item.code
+        is ShareItem.AddonItem -> item.name?.takeIf { it.isNotBlank() } ?: "Custom Addon"
     }
     val subtitle = when (item) {
         is ShareItem.SongItem -> item.ref.artist
         is ShareItem.PlaylistItem -> stringResource(R.string.incoming_playlist_overline)
         is ShareItem.ProfileItem -> stringResource(R.string.share_profile_label)
         is ShareItem.JamItem -> null
+        is ShareItem.AddonItem -> "Addon source"
     }
 
     GlassBottomSheet(

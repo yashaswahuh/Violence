@@ -4220,6 +4220,26 @@ fun ViolenceDesktopApp() {
                                             overlays.listenTogether = true
                                         }
                                     }
+                                    is IncomingLink.Addon -> {
+                                        scope.launch {
+                                            DesktopSourceFormats.identify(link.ref.url).onSuccess { detected ->
+                                                if (detected is DesktopDetectedFormat.Addon) {
+                                                    val candidate = DesktopSourceConfig(
+                                                        id = UUID.randomUUID().toString(),
+                                                        kind = DesktopSourceKind.ADDON,
+                                                        baseUrl = detected.baseUrl,
+                                                        label = link.ref.name?.ifBlank { null } ?: detected.manifest.displayName,
+                                                        allowDownloads = detected.manifest.downloadsAllowed,
+                                                    )
+                                                    if (sourceConfigs.duplicateOf(candidate.baseUrl) == null) {
+                                                        val without = sourceConfigs.filterNot { it.id == candidate.id }
+                                                        persistence.saveSourceConfigs((without + candidate).inSourceOrder())
+                                                        sourceConfigs = persistence.sourceConfigs()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     else -> Unit
                                 }
                             },
@@ -4486,12 +4506,8 @@ fun ViolenceDesktopApp() {
                                         DesktopModuleSource.reload()
                                     },
                                     onSaveSource = { saved ->
-                                        // Replaced by id, so any number of addons can be configured.
-                                        val without = sourceConfigs.filterNot {
-                                            it.id == saved.id ||
-                                                (saved.kind == DesktopSourceKind.CUSTOM_MODULE &&
-                                                    it.kind == DesktopSourceKind.CUSTOM_MODULE)
-                                        }
+                                        // Replaced by id, so any number of addons and local JS modules can be configured.
+                                        val without = sourceConfigs.filterNot { it.id == saved.id }
                                         persistence.saveSourceConfigs((without + saved).inSourceOrder())
                                         sourceConfigs = persistence.sourceConfigs()
                                         // Whatever was held for this entry describes a server that may no
@@ -4501,6 +4517,7 @@ fun ViolenceDesktopApp() {
                                     },
                                     onRemoveSource = { config ->
                                         if (config.isUserAdded) {
+                                            config.localModuleId?.let(DesktopLocalAddonStorage::delete)
                                             persistence.saveSourceConfigs(sourceConfigs.filterNot { it.id == config.id })
                                             sourceConfigs = persistence.sourceConfigs()
                                             DesktopAddonSource.forget(config.id)
@@ -7793,8 +7810,20 @@ private fun DesktopSourceEditorDialog(
     var baseUrl by remember(config.id) { mutableStateOf(config.baseUrl) }
     var checking by remember(config.id) { mutableStateOf(false) }
     var message by remember(config.id) { mutableStateOf<String?>(null) }
+    var manifest by remember(config.id) { mutableStateOf<DesktopAddonManifest?>(null) }
+    var userSettings by remember(config.id) { mutableStateOf(config.userSettings) }
     val scope = rememberCoroutineScope()
-    val candidate = config.copy(label = label.trim(), baseUrl = baseUrl.trim())
+    val candidate = config.copy(
+        label = label.trim(),
+        baseUrl = baseUrl.trim(),
+        userSettings = userSettings.filterValues { it.isNotBlank() },
+    )
+
+    LaunchedEffect(config.id, isNew) {
+        if (!isNew && config.kind == DesktopSourceKind.ADDON && config.baseUrl.isNotBlank()) {
+            manifest = withContext(Dispatchers.IO) { DesktopAddonSource.manifestOrNull(config) }
+        }
+    }
 
     /** Works out what is actually on the end of the URL before storing it. */
     fun identify(thenSave: Boolean) {
@@ -7871,6 +7900,95 @@ private fun DesktopSourceEditorDialog(
                     placeholder = { Text(DesktopStrings["d_my_music_source", "My music source"]) },
                     singleLine = true,
                 )
+                val declaredSettings = manifest?.settings.orEmpty().filter { it.key.isNotBlank() }
+                if (declaredSettings.isNotEmpty()) {
+                    Text(
+                        "Addon settings",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    declaredSettings.forEach { setting ->
+                        val current: String = userSettings[setting.key] ?: setting.defaultValue.orEmpty()
+                        val opts: List<String> = setting.options.mapNotNull { it.stringValue }
+                        val isToggle = setting.type.lowercase() == "toggle" ||
+                            (opts.isEmpty() && (current.lowercase() == "true" || current.lowercase() == "false"))
+                        if (isToggle) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(setting.displayLabel, style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = current.lowercase() == "true" || current == "1",
+                                    onCheckedChange = { checked ->
+                                        userSettings = userSettings + (setting.key to if (checked) "true" else "false")
+                                    },
+                                )
+                            }
+                        } else if (opts.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(setting.displayLabel, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = {
+                                    val nextIdx = (opts.indexOfFirst { it.equals(current, ignoreCase = true) } + 1) % opts.size
+                                    userSettings = userSettings + (setting.key to opts[nextIdx])
+                                }) {
+                                    Text(current.ifBlank { opts.first() })
+                                }
+                            }
+                        }
+                    }
+                }
+                if (isNew) {
+                    TextButton(
+                        onClick = {
+                            val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Import .js Addon Module", java.awt.FileDialog.LOAD)
+                            dialog.setFilenameFilter { _, name -> name.endsWith(".js", ignoreCase = true) }
+                            dialog.isVisible = true
+                            val fileName = dialog.file
+                            val dir = dialog.directory
+                            if (fileName != null && dir != null) {
+                                val file = java.io.File(dir, fileName)
+                                val jsCode = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+                                if (jsCode.contains("searchTracks") || jsCode.contains("getTrackStreamUrl")) {
+                                    val localId = UUID.randomUUID().toString()
+                                    DesktopLocalAddonStorage.save(localId, jsCode)
+                                    onSave(
+                                        candidate.copy(
+                                            id = localId,
+                                            kind = DesktopSourceKind.CUSTOM_MODULE,
+                                            label = candidate.label.ifBlank { fileName.removeSuffix(".js") },
+                                            baseUrl = "${DesktopLocalAddonStorage.SCHEME}$localId",
+                                            localModuleId = localId,
+                                        ),
+                                    )
+                                } else {
+                                    message = "Script must export searchTracks or getTrackStreamUrl"
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Import .js module file…")
+                    }
+                } else if (config.kind == DesktopSourceKind.ADDON && config.baseUrl.startsWith("http")) {
+                    TextButton(
+                        onClick = {
+                            val shareUri = com.music.violence.data.share.AddonLinkCodec.toUri(
+                                config.baseUrl,
+                                candidate.label.ifBlank { config.displayName },
+                            )
+                            val sel = java.awt.datatransfer.StringSelection(shareUri)
+                            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(sel, null)
+                            message = "Copied violence://addon link"
+                        },
+                    ) {
+                        Text("Copy violence://addon share link")
+                    }
+                }
                 (message ?: status)?.let {
                     Text(it, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
                 }

@@ -130,7 +130,7 @@ object IncomingLinkHub {
                     ),
                 )
             }
-            is IncomingLink.Song, is IncomingLink.Playlist, is IncomingLink.Profile -> _pending.value = link
+            is IncomingLink.Song, is IncomingLink.Playlist, is IncomingLink.Profile, is IncomingLink.Addon -> _pending.value = link
             is IncomingLink.Invalid -> return false
         }
         return true

@@ -45,6 +45,7 @@ fun TvShareDialog(item: ShareItem, onDismiss: () -> Unit) {
         is ShareItem.PlaylistItem -> item.ref.title
         is ShareItem.ProfileItem -> "Share ${item.card.displayName}"
         is ShareItem.JamItem -> "Invite to Jam ${item.code}"
+        is ShareItem.AddonItem -> "Share ${item.name ?: "Custom Addon"}"
     }
     TvDialog(
         onDismissRequest = onDismiss,
@@ -142,6 +143,50 @@ fun TvIncomingLinkDialogs(mediaController: MediaController?) {
                     },
                 )
                 TvDialogButton(text = "Cancel", onClick = { IncomingLinkHub.dismiss() })
+            }
+        }
+
+        is IncomingLink.Addon -> {
+            val redacted = remember(link.ref) {
+                com.music.violence.data.sources.addon.AddonClient.redact(link.ref.url)
+            }
+            TvDialog(
+                onDismissRequest = { if (!busy) IncomingLinkHub.dismiss() },
+                title = link.ref.name ?: "Add Custom Addon?",
+                message = "Add addon from $redacted? Only add addon links you trust.",
+            ) {
+                TvDialogButton(
+                    text = if (busy) "Testing…" else "Add Addon",
+                    initialFocus = true,
+                    enabled = !busy,
+                    onClick = {
+                        if (busy) return@TvDialogButton
+                        busy = true
+                        scope.launch {
+                            val identified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.music.violence.data.sources.SourceRegistry.identify(link.ref.url)
+                            }
+                            busy = false
+                            identified.fold(
+                                onSuccess = { candidate ->
+                                    val dup = com.music.violence.data.sources.SourceRegistry.duplicateOf(candidate.baseUrl)
+                                    if (dup != null) {
+                                        Toast.makeText(context, "Already added as ${dup.displayName}", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        com.music.violence.data.sources.SourceRegistry.add(candidate)
+                                        Toast.makeText(context, "Added ${candidate.displayName}", Toast.LENGTH_SHORT).show()
+                                    }
+                                    IncomingLinkHub.handled()
+                                },
+                                onFailure = { err ->
+                                    Toast.makeText(context, err.message ?: "Could not add addon", Toast.LENGTH_SHORT).show()
+                                    IncomingLinkHub.dismiss()
+                                },
+                            )
+                        }
+                    },
+                )
+                TvDialogButton(text = "Cancel", enabled = !busy, onClick = { IncomingLinkHub.dismiss() })
             }
         }
 

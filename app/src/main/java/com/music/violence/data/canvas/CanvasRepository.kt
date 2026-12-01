@@ -94,12 +94,14 @@ object CanvasRepository {
                     { SpotifyCanvas.search(title, artist, album) },
                     { AppleMusicCanvas.search(title, artist, album) },
                     { TidalCanvas.search(title, artist, album) },
+                    { addonCanvas(title, artist) },
                     { CommunityCanvas.search(title, artist, album) },
                 ) { it.matches(title, artist, album) }
             } else {
                 firstHit(
                     { AppleMusicCanvas.search(title, artist, album) },
                     { TidalCanvas.search(title, artist, album) },
+                    { addonCanvas(title, artist) },
                     { CommunityCanvas.search(title, artist, album) },
                     { SpotifyCanvas.search(title, artist, album) },
                 ) { it.matches(title, artist, album) }
@@ -214,6 +216,18 @@ object CanvasRepository {
      * nothing and matching against it rejects everything, so it comes off
      * before either. Same treatment as the lyrics lookup gives it.
      */
+    private suspend fun addonCanvas(title: String, artist: String): CanvasArtwork? {
+        val addons = com.music.violence.data.sources.SourceRegistry.active()
+            .filterIsInstance<com.music.violence.data.sources.AddonSource>()
+        for (addon in addons) {
+            val hit = runCatching { addon.canvas(title, artist) }.getOrNull() ?: continue
+            if (hit.url.isNotBlank()) {
+                return CanvasArtwork(url = hit.url, title = title, artist = artist)
+            }
+        }
+        return null
+    }
+
     private fun String.cleaned(): String = replace(NOISE, " ")
         .substringBefore(" | ")
         .replace(Regex("\\s+"), " ")

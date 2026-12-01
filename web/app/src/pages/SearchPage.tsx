@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
@@ -9,6 +10,8 @@ import { Shelves } from '@/components/music/ShelfView';
 import { TrackMenu } from '@/components/music/TrackMenu';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
 import { useCategories, useSearch, useYouTubeReady } from '@/data/music/queries';
+import { searchAllAddons } from '@/playback/addons/addonResolver';
+import { useAddonStore } from '@/playback/addons/addonStore';
 import type { MusicItem, SearchResults, Shelf } from '@/data/music/types';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
@@ -107,12 +110,38 @@ function ResultsSkeleton() {
   );
 }
 
+function useAddonSearch(query: string) {
+  const addons = useAddonStore((s) => s.addons);
+  const enabledCount = addons.filter((a) => a.enabled).length;
+  const [items, setItems] = useState<MusicItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    if (!query.trim() || enabledCount === 0) {
+      setItems([]);
+      return;
+    }
+    void searchAllAddons(query).then((rows) => {
+      if (active) setItems(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [query, enabledCount]);
+
+  return items;
+}
+
 function Results({ query }: { query: string }) {
   const search = useSearch(query);
+  const addonItems = useAddonSearch(query);
   if (search.isError) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
   if (!search.data) return <ResultsSkeleton />;
   const results = search.data;
-  const shelves = shelvesFor(results);
+  const addonShelf: Shelf[] = addonItems.length
+    ? [{ title: 'Addons', strapline: null, layout: 'tracks', items: addonItems, seeAll: null }]
+    : [];
+  const shelves = [...addonShelf, ...shelvesFor(results)];
   if (!results.top.length && !shelves.length) {
     return <EmptyState title="No Results" detail={`Try a new search for something other than “${query}”.`} />;
   }
@@ -151,8 +180,10 @@ function Landing() {
 /** Search (report §6): a sticky bar with the field, then categories or grouped results. */
 export default function SearchPage() {
   const { missing } = useYouTubeReady();
+  const hasAddons = useAddonStore((s) => s.addons.some((a) => a.enabled));
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
+  const addonOnly = useAddonSearch(missing && hasAddons ? query : '');
 
   return (
     <>
@@ -164,7 +195,21 @@ export default function SearchPage() {
       <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(20px)]">
         <SearchField initial={query} onSearch={(q) => setParams(q ? { q } : {})} />
       </div>
-      {missing ? <NeedsExtension what="and search YouTube Music" /> : query ? <Results query={query} /> : <Landing />}
+      {missing ? (
+        hasAddons && query ? (
+          addonOnly.length ? (
+            <Shelves shelves={[{ title: 'Addons', strapline: null, layout: 'tracks', items: addonOnly, seeAll: null }]} />
+          ) : (
+            <EmptyState title="No Addon Results" detail={`No addon tracks matched “${query}”.`} />
+          )
+        ) : (
+          <NeedsExtension what="and search YouTube Music" />
+        )
+      ) : query ? (
+        <Results query={query} />
+      ) : (
+        <Landing />
+      )}
     </>
   );
 }

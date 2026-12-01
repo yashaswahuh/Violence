@@ -62,17 +62,23 @@ internal data class DesktopAddonManifest(
 @Serializable
 internal data class DesktopAddonSetting(
     @SerialName("key") val key: String = "",
+    @SerialName("type") val type: String = "",
+    @SerialName("label") val label: String = "",
+    @SerialName("help") val help: String = "",
     @SerialName("default") val default: JsonElement? = null,
     @SerialName("options") val options: List<DesktopAddonSettingOption> = emptyList(),
 ) {
     val defaultValue: String? get() = default?.asQueryValue()
+    val displayLabel: String get() = label.ifBlank { key }
 }
 
 @Serializable
 internal data class DesktopAddonSettingOption(
     @SerialName("value") val value: JsonElement? = null,
+    @SerialName("label") val label: String = "",
 ) {
     val stringValue: String? get() = value?.asQueryValue()
+    val displayLabel: String get() = label.ifBlank { stringValue.orEmpty() }
 }
 
 @Serializable
@@ -258,7 +264,10 @@ internal class DesktopAddonUnavailable(message: String) : DesktopAddonException(
 // ── Client ───────────────────────────────────────────────────────────────
 
 /** One addon server, and every question this app knows how to ask it. */
-internal class DesktopAddonClient(rawBaseUrl: String) {
+internal class DesktopAddonClient(
+    rawBaseUrl: String,
+    private val userSettingsProvider: () -> Map<String, String> = { emptyMap() },
+) {
 
     /** Where this addon lives, with `/manifest.json` and trailing slashes off. */
     val baseUrl: String = normalizeBase(rawBaseUrl)
@@ -330,6 +339,34 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
         streams.clearCompleted()
     }
 
+    /** Optional extras endpoints (`lyrics`, `canvas`, `autoeq`). */
+    suspend fun lyrics(title: String, artist: String, album: String?, durationSec: Int?): com.music.violence.data.sources.addon.AddonLyricsResponseDto? {
+        val m = manifest().getOrNull() ?: return null
+        if (!m.declares("lyrics")) return null
+        val params = LinkedHashMap<String, String>()
+        params["title"] = title
+        params["artist"] = artist
+        if (!album.isNullOrBlank()) params["album"] = album
+        if (durationSec != null && durationSec > 0) params["duration"] = durationSec.toString()
+        return fetch<com.music.violence.data.sources.addon.AddonLyricsResponseDto>(endpoint(listOf("lyrics"), params)).getOrNull()
+    }
+
+    suspend fun canvas(title: String, artist: String): com.music.violence.data.sources.addon.AddonCanvasResponseDto? {
+        val m = manifest().getOrNull() ?: return null
+        if (!m.declares("canvas")) return null
+        return fetch<com.music.violence.data.sources.addon.AddonCanvasResponseDto>(
+            endpoint(listOf("canvas"), mapOf("title" to title, "artist" to artist)),
+        ).getOrNull()?.takeIf { it.url.isNotBlank() }
+    }
+
+    suspend fun autoeq(query: String = ""): com.music.violence.data.sources.addon.AddonAutoEqResponseDto? {
+        val m = manifest().getOrNull() ?: return null
+        if (!m.declares("autoeq")) return null
+        return fetch<com.music.violence.data.sources.addon.AddonAutoEqResponseDto>(
+            endpoint(listOf("autoeq"), mapOf("q" to query)),
+        ).getOrNull()
+    }
+
     /** The query parameters that travel with every request. */
     private suspend fun settingsFor(tier: String, stereoOnly: Boolean = false): Map<String, String> {
         val declared = manifest().getOrNull()?.settings.orEmpty()
@@ -337,6 +374,9 @@ internal class DesktopAddonClient(rawBaseUrl: String) {
         declared.forEach { setting ->
             val key = setting.key.takeIf { it.isNotBlank() } ?: return@forEach
             setting.defaultValue?.let { params[key] = it }
+        }
+        userSettingsProvider().forEach { (key, value) ->
+            if (key.isNotBlank() && value.isNotBlank()) params[key] = value
         }
         if (tier.isNotBlank()) {
             val options = declared.firstOrNull { it.key == QUALITY_KEY }
@@ -510,6 +550,7 @@ internal object DesktopAddonSource {
     private const val MAX_ROWS = 400
 
     private val clients = ConcurrentHashMap<String, DesktopAddonClient>()
+    private val settingsMap = ConcurrentHashMap<String, Map<String, String>>()
 
     /** Search rows kept so a `/stream` miss can fall back to the row's own URL. */
     private val rows = ConcurrentHashMap<String, DesktopAddonTrack>()
@@ -526,16 +567,31 @@ internal object DesktopAddonSource {
     }
 
     private fun client(config: DesktopSourceConfig): DesktopAddonClient {
+        settingsMap[config.id] = config.userSettings
         val base = DesktopAddonClient.normalizeBase(config.baseUrl)
         val existing = clients[config.id]
         if (existing != null && existing.baseUrl == base) return existing
         existing?.clear()
-        return DesktopAddonClient(config.baseUrl).also { clients[config.id] = it }
+        return DesktopAddonClient(config.baseUrl) { settingsMap[config.id].orEmpty() }
+            .also { clients[config.id] = it }
     }
+
+    suspend fun manifestOrNull(config: DesktopSourceConfig): DesktopAddonManifest? =
+        if (config.baseUrl.isBlank()) null else client(config).manifest().getOrNull()
+
+    suspend fun lyrics(config: DesktopSourceConfig, title: String, artist: String, album: String?, durationSec: Int?) =
+        if (config.baseUrl.isBlank()) null else client(config).lyrics(title, artist, album, durationSec)
+
+    suspend fun canvas(config: DesktopSourceConfig, title: String, artist: String) =
+        if (config.baseUrl.isBlank()) null else client(config).canvas(title, artist)
+
+    suspend fun autoeq(config: DesktopSourceConfig, query: String = "") =
+        if (config.baseUrl.isBlank()) null else client(config).autoeq(query)
 
     /** Drops everything held for a source that was edited or removed. */
     fun forget(sourceId: String) {
         clients.remove(sourceId)?.clear()
+        settingsMap.remove(sourceId)
         rows.keys.removeIf { it.startsWith("$sourceId$SEPARATOR") }
     }
 

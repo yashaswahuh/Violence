@@ -202,7 +202,7 @@ Write-Host ''
 Write-Host 'PUBLISH (nothing has been committed or uploaded yet):' -ForegroundColor Cyan
 $n = 1
 if ($versionChanged) {
-    Write-Host ("{0}. git add build.gradle.kts; git commit -m `"Release {1}`"; git push origin main" -f $n, $tagVer); $n++
+    Write-Host ("{0}. git add build.gradle.kts; git commit -m `"Release {1}`"; git push origin main; git push public main" -f $n, $tagVer); $n++
 }
 Write-Host ("{0}. On GitHub: repository > Releases > Draft a new release. Tag: {1} (create it on main). Title: Violence {1}." -f $n, $tagVer); $n++
 Write-Host ("{0}. Drag ALL files from {1} into the release (8 APKs plus update.json), or use the gh command below." -f $n, $outDir); $n++
@@ -211,6 +211,6 @@ if ($UpdateFolderUrl) { Write-Host ("{0}. Check it worked: open {1}/update.json 
 Write-Host ''
 Write-Host 'Same release from a terminal (needs gh logged in):' -ForegroundColor DarkGray
 $quoted = (($allFiles + $jsonPath) | ForEach-Object { '"' + $_ + '"' }) -join ' '
-Write-Host ("  gh release create {0} {1} --target main --title `"Violence {0}`" --notes `"{2}`"" -f $tagVer, $quoted, ($Changelog -join '; ')) -ForegroundColor DarkGray
+Write-Host ("  gh release create {0} {1} --repo yashaswahuh/Violence --target main --title `"Violence {0}`" --notes `"{2}`"" -f $tagVer, $quoted, ($Changelog -join '; ')) -ForegroundColor DarkGray
 Write-Host ''
 Write-Host 'Never commit the keystore, keystore.properties or the APKs (all gitignored).' -ForegroundColor Yellow

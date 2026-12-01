@@ -44,6 +44,7 @@ export const pages: PageRoute[] = [
   { path: '/playlist/yt/:id', load: () => import('@/pages/PlaylistLandingPage'), skeleton: <PlainSkeleton /> },
   { path: '/playlist/songs', load: () => import('@/pages/PlaylistLandingPage'), skeleton: <PlainSkeleton /> },
   { path: '/profile', load: () => import('@/pages/ProfileLandingPage'), skeleton: <PlainSkeleton /> },
+  { path: '/addon', load: () => import('@/pages/AddonLandingPage'), skeleton: <PlainSkeleton /> },
   { path: '/party/:code', load: () => import('@/pages/PartyLandingPage'), skeleton: <PlainSkeleton /> },
   { path: '/extension', load: () => import('@/pages/ExtensionPage'), skeleton: <PlainSkeleton /> },
   { path: '/debug', load: () => import('@/pages/DebugPage'), skeleton: <PlainSkeleton /> },

@@ -471,6 +471,7 @@ fun ServerEditorAlert(
     removeLabel: String? = null,
     /** Offered only when there is something stored to remove. */
     onRemove: (() -> Unit)? = null,
+    extraActions: List<Pair<String, () -> Unit>> = emptyList(),
     onDismiss: () -> Unit,
 ) {
     AlertScaffold(hazeState = hazeState, onDismiss = { if (!testing) onDismiss() }) {
@@ -532,6 +533,15 @@ fun ServerEditorAlert(
             onClick = onSave,
             enabled = canSubmit && !testing,
         )
+        extraActions.forEach { (actionLabel, actionClick) ->
+            AlertRule()
+            AlertAction(
+                label = actionLabel,
+                emphasised = false,
+                onClick = actionClick,
+                enabled = !testing,
+            )
+        }
         if (onRemove != null && removeLabel != null) {
             AlertRule()
             AlertAction(
@@ -684,6 +694,7 @@ fun AddonEditorAlert(
      * on it still talking about addons.
      */
     removeLabel: String? = null,
+    extraActions: List<Pair<String, () -> Unit>> = emptyList(),
     onDismiss: () -> Unit,
 ) {
     ServerEditorAlert(
@@ -706,6 +717,7 @@ fun AddonEditorAlert(
         onSave = onSave,
         removeLabel = removeLabel ?: stringResource(R.string.remove_source),
         onRemove = onRemove,
+        extraActions = extraActions,
         onDismiss = onDismiss,
     )
 }

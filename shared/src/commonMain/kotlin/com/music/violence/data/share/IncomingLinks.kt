@@ -13,6 +13,7 @@ sealed interface IncomingLink {
     data class Playlist(val ref: PlaylistRef) : IncomingLink
     data class Profile(val card: ProfileCard) : IncomingLink
     data class Party(val invite: PartyInvite) : IncomingLink
+    data class Addon(val ref: AddonShareRef) : IncomingLink
     data class Invalid(val reason: InvalidReason) : IncomingLink
 
     /** The same item whatever form it arrived in, for spotting a repeated read. Null for [Invalid]. */
@@ -22,6 +23,7 @@ sealed interface IncomingLink {
             is Playlist -> ref.key
             is Profile -> "profile:${card.id}"
             is Party -> "party:${invite.code}"
+            is Addon -> ref.key
             is Invalid -> null
         }
 }
@@ -70,6 +72,17 @@ object IncomingLinks {
                 )
             }
 
+            isAddon(lower) -> when (val r = AddonLinkCodec.parse(text)) {
+                is AddonLinkCodec.Result.Ok -> IncomingLink.Addon(r.ref)
+                is AddonLinkCodec.Result.Rejected -> IncomingLink.Invalid(
+                    when (r.error) {
+                        AddonLinkCodec.Error.WRONG_VERSION -> InvalidReason.UNSUPPORTED_VERSION
+                        AddonLinkCodec.Error.TOO_LONG -> InvalidReason.TOO_LONG
+                        else -> InvalidReason.MALFORMED
+                    },
+                )
+            }
+
             else -> {
                 val party = PartyLinks.parse(text, extraPartyBases)
                 if (party != null) {
@@ -105,6 +118,11 @@ object IncomingLinks {
     private fun isProfile(lower: String): Boolean {
         val base = lower.substringBefore('?').substringBefore('#').trimEnd('/')
         return base == ProfileCardCodec.CUSTOM_PREFIX || base == ProfileCardCodec.WEB_BASE.lowercase()
+    }
+
+    private fun isAddon(lower: String): Boolean {
+        val base = lower.substringBefore('?').substringBefore('#').trimEnd('/')
+        return base == AddonLinkCodec.CUSTOM_PREFIX || base == AddonLinkCodec.WEB_PREFIX.lowercase()
     }
 
     /** A link in a Violence shape whose code was bad: "malformed", not "someone else's link". */

@@ -5,6 +5,7 @@ import com.music.violence.data.model.Song
 import com.music.violence.data.profile.ProfileCard
 import com.music.violence.data.profile.ProfileCardCodec
 import com.music.violence.data.profile.ProfileManager
+import com.music.violence.data.share.AddonLinkCodec
 import com.music.violence.data.share.PlaylistLinks
 import com.music.violence.data.share.PlaylistRef
 import com.music.violence.data.share.SongLinks
@@ -45,6 +46,11 @@ sealed interface ShareItem {
 
         /** Null when no web base is configured: then the link shared is the `violence://` one. */
         override val webUrl: String? = JamInviteLink.webLink(code, customServer)
+    }
+
+    data class AddonItem(val url: String, val name: String? = null) : ShareItem {
+        override val uri: String = AddonLinkCodec.toUri(url, name, web = false)
+        override val webUrl: String = AddonLinkCodec.toUri(url, name, web = true)
     }
 
     companion object {

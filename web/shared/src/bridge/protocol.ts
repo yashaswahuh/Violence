@@ -192,6 +192,8 @@ export interface BridgeMethods {
   'yt.selectChannel': { params: { channelId: string }; result: YtAuthState };
   'yt.setConnected': { params: { connected: boolean }; result: YtAuthState };
   'addon.fetch': { params: HttpRequest; result: HttpResponse };
+  'addon.permissions': { params: { origins: string[] }; result: { granted: string[] } };
+  'addon.requestPermissions': { params: { origins: string[] }; result: Record<string, never> };
   /** A lyric provider the page can't reach itself; refused with `permission` until its host is granted. */
   'lyrics.fetch': { params: HttpRequest; result: HttpResponse };
   /** Which of these lyric origins the user has granted. */

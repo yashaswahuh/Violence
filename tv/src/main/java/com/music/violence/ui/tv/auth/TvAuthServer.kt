@@ -48,6 +48,7 @@ object TvAuthServer {
     var onSeekAction: ((Long) -> Unit)? = null
     var onPlaySongAction: ((Song) -> Unit)? = null
     var onKeyAction: ((String) -> Unit)? = null
+    var onAddonSubmitted: (suspend (url: String?, jsName: String?, jsCode: String?) -> Result<String>)? = null
 
     fun getLocalIpAddress(): String? {
         try {
@@ -240,6 +241,27 @@ object TvAuthServer {
                         }
                     }
 
+                    // 5.5 Addon URL / JS submission from phone browser
+                    path == "/addon" && method == "GET" -> {
+                        sendHtmlResponse(writer, getAddonSubmitHtml())
+                    }
+
+                    path == "/addon" && method == "POST" -> {
+                        val addonUrl = parseFormParam(requestBody, "url")?.trim()?.takeIf { it.isNotBlank() }
+                        val jsName = parseFormParam(requestBody, "jsName")?.trim()?.takeIf { it.isNotBlank() }
+                        val jsCode = parseFormParam(requestBody, "jsCode")?.takeIf { it.isNotBlank() }
+                        val handler = onAddonSubmitted
+                        if (handler == null) {
+                            sendHtmlResponse(writer, getAddonSubmitHtml(error = "TV is not currently waiting for an addon."))
+                        } else {
+                            val outcome = kotlinx.coroutines.runBlocking { handler(addonUrl, jsName, jsCode) }
+                            outcome.fold(
+                                onSuccess = { msg -> sendHtmlResponse(writer, getAddonSubmitHtml(success = msg)) },
+                                onFailure = { err -> sendHtmlResponse(writer, getAddonSubmitHtml(error = err.message ?: "Failed to add addon")) },
+                            )
+                        }
+                    }
+
                     // 6. Mobile Web Remote Control Page (/remote)
                     path == "/remote" -> {
                         sendHtmlResponse(writer, getRemoteControlHtml())
@@ -321,6 +343,58 @@ object TvAuthServer {
     // ─────────────────────────────────────────────────────────────────────────
     // HTML Templates: Apple TV Mobile Remote & Google Sign-In Pages
     // ─────────────────────────────────────────────────────────────────────────
+
+    private fun getAddonSubmitHtml(success: String? = null, error: String? = null): String = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add Addon to Violence TV</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#0b0d14; color:#f3f5f9; margin:0; padding:20px; display:grid; place-items:center; min-height:100vh; }
+  .card { width:min(460px, 100%); background:#161925; border:1px solid rgba(255,255,255,0.12); border-radius:20px; padding:22px; }
+  h2 { margin:0 0 8px; }
+  p { color:#98a2b3; font-size:14px; line-height:1.45; }
+  label { display:block; font-size:13px; color:#cbd5e1; margin-top:14px; margin-bottom:6px; }
+  input, textarea { width:100%; box-sizing:border-box; padding:11px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.14); background:#0d1018; color:#fff; font-size:14px; }
+  button { margin-top:16px; width:100%; padding:12px; border:0; border-radius:12px; background:#569dff; color:#06101e; font-weight:700; font-size:15px; cursor:pointer; }
+  .ok { background:rgba(52,211,153,0.15); border:1px solid rgba(52,211,153,0.4); color:#6ee7b7; padding:10px 12px; border-radius:10px; margin-bottom:12px; }
+  .err { background:rgba(248,113,113,0.15); border:1px solid rgba(248,113,113,0.4); color:#fca5a5; padding:10px 12px; border-radius:10px; margin-bottom:12px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2>Send Addon to Violence TV</h2>
+    <p>Paste your addon link below and tap Send. You can also attach or paste a standalone <code>.js</code> module.</p>
+    ${if (success != null) """<div class="ok">$success</div>""" else ""}
+    ${if (error != null) """<div class="err">$error</div>""" else ""}
+    <form method="POST" action="/addon">
+      <label for="url">Addon Link (URL)</label>
+      <input id="url" name="url" type="url" placeholder="https://your-addon.example.com" />
+      <details style="margin-top:14px;">
+        <summary style="cursor:pointer;font-size:13px;color:#98a2b3;">Or import a local .js module</summary>
+        <label for="jsName">Module Name</label>
+        <input id="jsName" name="jsName" placeholder="Internet Archive FLAC" />
+        <label for="jsFile">Pick .js file</label>
+        <input id="jsFile" type="file" accept=".js,.txt" onchange="loadJsFile(this)" />
+        <label for="jsCode">Or paste JS</label>
+        <textarea id="jsCode" name="jsCode" rows="4" placeholder="module.exports = { searchTracks, getTrackStreamUrl }"></textarea>
+      </details>
+      <button type="submit">Add to TV</button>
+    </form>
+  </div>
+  <script>
+    function loadJsFile(input) {
+      var f = input.files && input.files[0];
+      if (!f) return;
+      if (!document.getElementById('jsName').value) document.getElementById('jsName').value = f.name;
+      f.text().then(function(t) { document.getElementById('jsCode').value = t; });
+    }
+  </script>
+</body>
+</html>
+""".trimIndent()
 
     private fun getRemoteControlHtml(): String = """
 <!DOCTYPE html>

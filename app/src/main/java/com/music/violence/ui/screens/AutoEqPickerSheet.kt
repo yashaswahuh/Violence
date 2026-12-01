@@ -57,6 +57,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.violence.data.settings.AppSettings
+import com.music.violence.data.sources.AddonSource
+import com.music.violence.data.sources.SourceRegistry
+import com.music.violence.data.sources.addon.AddonAutoEqProfileDto
 import com.music.violence.playback.autoeq.AutoEqDatabase
 import com.music.violence.playback.autoeq.AutoEqParser
 import com.music.violence.playback.autoeq.AutoEqProfileSummary
@@ -77,6 +80,20 @@ fun AutoEqPickerSheet(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryFilter by remember { mutableStateOf("All") }
     var showImportDialog by remember { mutableStateOf(false) }
+    var addonProfiles by remember { mutableStateOf<List<AddonAutoEqProfileDto>>(emptyList()) }
+
+    LaunchedEffect(searchQuery) {
+        val addons = SourceRegistry.active().filterIsInstance<AddonSource>()
+        if (addons.isEmpty()) {
+            addonProfiles = emptyList()
+            return@LaunchedEffect
+        }
+        addonProfiles = withContext(Dispatchers.IO) {
+            addons.flatMap { addon ->
+                runCatching { addon.autoeq(searchQuery.trim())?.profiles.orEmpty() }.getOrDefault(emptyList())
+            }
+        }
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -351,6 +368,50 @@ fun AutoEqPickerSheet(
                             .fillMaxWidth()
                             .heightIn(max = 420.dp),
                     ) {
+                        if (addonProfiles.isNotEmpty()) {
+                            items(addonProfiles, key = { "addon_${it.model}_${it.source}" }) { profile ->
+                                val isChecked = customCurve == profile.parametricText && selectedModel == profile.model
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            haptics.play(Haptic.Select)
+                                            AppSettings.setAutoEqCustomCurve(profile.parametricText)
+                                            AppSettings.setAutoEqProfile(profile.model, profile.source.ifBlank { "Addon" }, profile.category)
+                                            AppSettings.setAutoEqEnabled(true)
+                                            onDismiss()
+                                        }
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = profile.model,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = if (isChecked) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${profile.source.ifBlank { "Addon" }} · Custom Addon",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    if (isChecked) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                            }
+                        }
                         items(searchResults, key = { "${it.id}_${it.model}_${it.source}" }) { item ->
                             val isChecked = customCurve.isBlank() &&
                                 item.model.equals(selectedModel, ignoreCase = true) &&

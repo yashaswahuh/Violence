@@ -43,6 +43,8 @@ import com.music.violence.ui.tv.audio.TvSpatialAudioEngine
 import com.music.violence.ui.tv.components.TvChromePinned
 import com.music.violence.ui.tv.components.TvListHeader
 import com.music.violence.ui.tv.components.TvListRow
+import com.music.violence.data.sources.SourceRegistry
+import com.music.violence.ui.tv.dialogs.TvSourcesDialog
 import com.music.violence.ui.tv.dialogs.TvAboutDialog
 import com.music.violence.ui.tv.dialogs.TvEqualizerDialog
 import com.music.violence.ui.tv.dialogs.TvFriendsDialog
@@ -61,7 +63,7 @@ import com.music.violence.ui.tv.theme.TvGlass
 import com.music.violence.ui.tv.theme.TvType
 
 // Discord Rich Presence is hidden on TV for now; TvDiscordDialog is kept for when it returns.
-private enum class SettingsSheet { Theme, RefreshRate, Equalizer, Scrobbling, LyricsSources, Update, About, Jam, Profile, Friends }
+private enum class SettingsSheet { Theme, RefreshRate, Equalizer, Sources, Scrobbling, LyricsSources, Update, About, Jam, Profile, Friends }
 
 private const val DefaultBlurb = "Playback, sound and display preferences for Violence on this TV."
 
@@ -233,6 +235,16 @@ fun TvSettingsScreen(
                     value = onOff(loudness),
                     onFocused = { blurb = "Plays every song at the same perceived loudness." },
                     onClick = { AppSettings.setLoudnessNormalization(!loudness) },
+                )
+            }
+            item {
+                val allSources by SourceRegistry.configs.collectAsState()
+                val addonCount = allSources.count { it.kind.isUserAdded && it.enabled }
+                TvListRow(
+                    title = "Sources & Addons",
+                    value = if (addonCount == 0) "YouTube" else "$addonCount Addon${if (addonCount == 1) "" else "s"}",
+                    onFocused = { blurb = "Add custom BitChord/Violence addon links or modules for lossless audio." },
+                    onClick = { sheet = SettingsSheet.Sources },
                 )
             }
             item {
@@ -438,6 +450,7 @@ fun TvSettingsScreen(
         SettingsSheet.Theme -> TvThemeDialog(onDismiss = { sheet = null })
         SettingsSheet.RefreshRate -> TvRefreshRateDialog(onDismiss = { sheet = null })
         SettingsSheet.Equalizer -> TvEqualizerDialog(onDismiss = { sheet = null })
+        SettingsSheet.Sources -> TvSourcesDialog(onDismiss = { sheet = null })
         SettingsSheet.Scrobbling -> TvScrobbleDialog(onDismiss = { sheet = null })
         SettingsSheet.LyricsSources -> TvLyricsSourcesDialog(onDismiss = { sheet = null })
         SettingsSheet.Update -> update?.let { TvUpdateDialog(update = it, onDismiss = { sheet = null }) }

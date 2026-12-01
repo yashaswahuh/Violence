@@ -151,6 +151,45 @@ class DesktopAddonServerTest {
     }
 
     @Test
+    fun `user settings override manifest defaults and extras resolve`() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.start()
+        val searchQuery = AtomicReference<String>()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            server.json(
+                "/manifest.json",
+                """
+                {"id":"vi","name":"Vi-Addon","resources":["search","stream","lyrics","autoeq"],
+                 "settings":[{"key":"sources","default":"all"}]}
+                """.trimIndent(),
+            )
+            server.jsonCapturing("/search", searchQuery) { """{"tracks":[]}""" }
+            server.json("/lyrics", """{"syncedLyrics":"[00:05.00] Line","source":"LRCLIB"}""")
+            server.json("/autoeq", """{"profiles":[{"model":"HD 600","source":"Vi","parametricText":"Preamp: -5 dB"}]}""")
+
+            val cfg = DesktopSourceConfig(
+                id = "addon-ext",
+                kind = DesktopSourceKind.ADDON,
+                baseUrl = base,
+                userSettings = mapOf("sources" to "archive"),
+            )
+            DesktopAddonSource.search(cfg, "test", 5).getOrThrow()
+            assertTrue(searchQuery.get().contains("sources=archive"), searchQuery.get())
+
+            val lyr = DesktopAddonSource.lyrics(cfg, "Title", "Artist", null, 120)
+            assertNotNull(lyr)
+            assertEquals("[00:05.00] Line", lyr.syncedLyrics)
+
+            val eq = DesktopAddonSource.autoeq(cfg, "HD")
+            assertEquals("HD 600", eq?.profiles?.single()?.model)
+        } finally {
+            DesktopAddonSource.forget("addon-ext")
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun `an addon with no manifest is still usable when search answers`() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.start()

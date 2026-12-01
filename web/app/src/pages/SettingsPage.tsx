@@ -16,6 +16,7 @@ import { Select } from '@/components/Select';
 import { AUTOMIX_BARS } from '@/playback/automix/choices';
 import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
 import { AppleMusicIntegration, AppleMusicToggles, CanvasToggle, DiscordIntegration, LyricSourcesAccess, SpotifyIntegration, Toggle } from './IntegrationSettings';
+import { AddonSettingsSection } from './AddonSettingsSection';
 import { settingsUi } from './settingsStyles';
 
 const LyricsSettings = lazy(() => import('@/shell/LyricsSettings').then((m) => ({ default: m.LyricsSettings })));
@@ -295,6 +296,8 @@ export default function SettingsPage() {
             onChange={setShowNerdStats}
           />
         </section>
+
+        <AddonSettingsSection />
         {automix && (
           <p className={settingsUi.footer}>
             Automix finds each song’s tempo, key and phrases, then blends on the beat: the next song is time-stretched to match, and

@@ -45,6 +45,7 @@ export default defineConfig(({ command, mode }) => {
       // exactly, so the port must not drift to 5174 when 5173 is busy.
       port: 5173,
       strictPort: true,
+      allowedHosts: ['.trycloudflare.com'],
     },
   };
 });

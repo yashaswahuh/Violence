@@ -130,6 +130,23 @@ class ModuleManager {
                 }
 
                 TrackLog.d(TAG, "▶ fetchIndex(${redactModuleUrl(sourceUrl)})")
+                LocalAddonStorage.idFromUrl(sourceUrl)?.let { localId ->
+                    val js = LocalAddonStorage.read(localId)
+                        ?: return@withContext Result.failure(Exception("Local module script missing for $localId"))
+                    if (js.isBlank()) {
+                        return@withContext Result.failure(Exception("Local module script is empty"))
+                    }
+                    return@withContext Result.success(
+                        listOf(
+                            SpineModule(
+                                id = "local_$localId",
+                                name = "Local JS Module",
+                                download = sourceUrl,
+                                declaredTags = listOf("LOSSLESS", "FLAC"),
+                            ),
+                        ),
+                    )
+                }
                 runCatching {
                     val request = Request.Builder().url(sourceUrl).build()
                     Http.client.newCall(request).execute().use { resp ->
@@ -207,22 +224,31 @@ class ModuleManager {
 
         TrackLog.d(TAG, "▶ loadModule(${module.id}) download=${module.download}")
         runCatching {
-            val downloadUrl = if (module.download.startsWith("http")) {
-                module.download
+            val localId = LocalAddonStorage.idFromUrl(module.download)
+            val jsCode: String
+            val baseUrl: String
+            if (localId != null) {
+                jsCode = LocalAddonStorage.read(localId)
+                    ?: throw Exception("Local module script missing for ${module.id}")
+                baseUrl = ""
             } else {
-                val base = resolveBaseUrl(module.download)
-                "$base/${module.download}"
-            }
-
-            TrackLog.d(TAG, "  Resolved download URL: ${redactModuleUrl(downloadUrl)}")
-            val request = Request.Builder().url(downloadUrl).build()
-            val jsCode = Http.client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw Exception("HTTP ${resp.code} downloading module ${module.id}")
+                val downloadUrl = if (module.download.startsWith("http")) {
+                    module.download
+                } else {
+                    val base = resolveBaseUrl(module.download)
+                    "$base/${module.download}"
                 }
-                resp.body?.string() ?: throw Exception("Empty body for module ${module.id}")
+
+                TrackLog.d(TAG, "  Resolved download URL: ${redactModuleUrl(downloadUrl)}")
+                val request = Request.Builder().url(downloadUrl).build()
+                jsCode = Http.client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw Exception("HTTP ${resp.code} downloading module ${module.id}")
+                    }
+                    resp.body?.string() ?: throw Exception("Empty body for module ${module.id}")
+                }
+                baseUrl = downloadUrl.substringBeforeLast("/")
             }
-            val baseUrl = downloadUrl.substringBeforeLast("/")
 
             QuickJsExecutor.loadModule(module.id, jsCode, baseUrl).getOrThrow()
 

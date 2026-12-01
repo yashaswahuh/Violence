@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -60,6 +61,7 @@ internal fun DesktopReceiveDialog(
                 is IncomingLink.Song -> "https://music.youtube.com/watch?v=${initialLink.ref.id}"
                 is IncomingLink.Party -> "violence://party/${initialLink.invite.code}"
                 is IncomingLink.Profile -> "violence://profile/${initialLink.card.displayName}"
+                is IncomingLink.Addon -> com.music.violence.data.share.AddonLinkCodec.toUri(initialLink.ref.url, initialLink.ref.name)
                 else -> ""
             }
         )
@@ -193,6 +195,16 @@ internal fun DesktopReceiveDialog(
                                 }
                             }
                         }
+                        is IncomingLink.Addon -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Link, null, tint = DesktopAccent, modifier = Modifier.size(36.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(link.ref.name ?: "Custom Addon", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(DesktopAddonClient.redact(link.ref.url), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                }
+                            }
+                        }
                         else -> Unit
                     }
                 }
@@ -212,6 +224,7 @@ internal fun DesktopReceiveDialog(
                         is IncomingLink.Playlist -> "Open Playlist"
                         is IncomingLink.Profile -> "Add Friend"
                         is IncomingLink.Party -> "Join Jam"
+                        is IncomingLink.Addon -> "Add Addon"
                         else -> "Open"
                     }
                     Text(label, fontWeight = FontWeight.SemiBold)

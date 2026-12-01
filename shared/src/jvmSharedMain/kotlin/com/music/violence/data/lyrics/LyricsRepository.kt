@@ -66,6 +66,13 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object LyricsRepository {
 
+    /**
+     * Optional hook installed by the app/desktop host to query enabled addons declaring `lyrics`.
+     * Checked as a fallback when enabled built-in lyric sources return nothing.
+     */
+    @Volatile
+    var addonLyricsProvider: (suspend (title: String, artist: String, album: String?, durationMs: Long) -> List<LyricLine>?)? = null
+
     /** Lyrics, and which source they turned out to come from. */
     data class Result(val source: LyricsSource, val lines: List<LyricLine>)
 
@@ -180,6 +187,14 @@ object LyricsRepository {
                     return@coroutineScope found
                 }
                 if (lineSynced == null) lineSynced = found
+            }
+            if (lineSynced == null) {
+                val addonLines = addonLyricsProvider?.let { provider ->
+                    runCatching { provider(searchTitle, searchArtist, album, durationMs) }.getOrNull()
+                }?.takeIf { it.isNotEmpty() }
+                if (addonLines != null) {
+                    return@coroutineScope result(LyricsSource.LRCLIB, addonLines)
+                }
             }
             lineSynced
         } finally {

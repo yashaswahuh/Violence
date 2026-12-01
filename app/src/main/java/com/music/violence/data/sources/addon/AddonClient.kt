@@ -33,7 +33,10 @@ import java.util.concurrent.TimeUnit
  * request abandoned after it has already reached somebody's server is work
  * their server did for nobody.
  */
-class AddonClient(rawBaseUrl: String) {
+class AddonClient(
+    rawBaseUrl: String,
+    private val userSettingsProvider: () -> Map<String, String> = { emptyMap() },
+) {
 
     /** Where this addon lives, with `/manifest.json` and trailing slashes off. */
     val baseUrl: String = normalizeBase(rawBaseUrl)
@@ -171,6 +174,35 @@ class AddonClient(rawBaseUrl: String) {
         }
     }
 
+    // ── Extras (optional resources: lyrics, canvas, autoeq) ──────────────
+
+    suspend fun lyrics(title: String, artist: String, album: String?, durationSec: Int?): AddonLyricsResponseDto? {
+        val m = manifest().getOrNull() ?: return null
+        if (!m.declares("lyrics")) return null
+        val params = LinkedHashMap<String, String>()
+        params["title"] = title
+        params["artist"] = artist
+        if (!album.isNullOrBlank()) params["album"] = album
+        if (durationSec != null && durationSec > 0) params["duration"] = durationSec.toString()
+        return fetch<AddonLyricsResponseDto>(endpoint(listOf("lyrics"), params)).getOrNull()
+    }
+
+    suspend fun canvas(title: String, artist: String): AddonCanvasResponseDto? {
+        val m = manifest().getOrNull() ?: return null
+        if (!m.declares("canvas")) return null
+        return fetch<AddonCanvasResponseDto>(
+            endpoint(listOf("canvas"), mapOf("title" to title, "artist" to artist)),
+        ).getOrNull()?.takeIf { it.url.isNotBlank() }
+    }
+
+    suspend fun autoeq(query: String = ""): AddonAutoEqResponseDto? {
+        val m = manifest().getOrNull() ?: return null
+        if (!m.declares("autoeq")) return null
+        return fetch<AddonAutoEqResponseDto>(
+            endpoint(listOf("autoeq"), mapOf("q" to query)),
+        ).getOrNull()
+    }
+
     // ── Settings passthrough ──────────────────────────────────────────────
 
     /**
@@ -207,6 +239,9 @@ class AddonClient(rawBaseUrl: String) {
         declared.forEach { setting ->
             val key = setting.key.takeIf { it.isNotBlank() } ?: return@forEach
             setting.defaultValue?.let { params[key] = it }
+        }
+        userSettingsProvider().forEach { (key, value) ->
+            if (key.isNotBlank() && value.isNotBlank()) params[key] = value
         }
         if (tier.isNotBlank()) {
             val options = declared.firstOrNull { it.key == QUALITY_KEY }

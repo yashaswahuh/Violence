@@ -266,6 +266,7 @@
                 <data android:pathPrefix="/Violence/song/" />
                 <data android:pathPrefix="/Violence/playlist/" />
                 <data android:pathPrefix="/Violence/profile" />
+                <data android:pathPrefix="/Violence/addon" />
             </intent-filter>
 
             <!-- Custom scheme for Listen Together invites on custom server deployments. -->
@@ -277,6 +278,7 @@
                 <data android:host="party" />
                 <data android:host="song" />
                 <data android:host="profile" />
+                <data android:host="addon" />
             </intent-filter>
 
             <!--

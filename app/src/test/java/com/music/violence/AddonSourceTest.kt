@@ -1086,6 +1086,41 @@ class AddonSourceTest {
     }
 
     @Test
+    fun `user settings override manifest defaults and extras endpoints resolve`() = runBlocking {
+        route(
+            "/manifest.json",
+            json(
+                """
+                {"id":"a","name":"A","resources":["search","stream","lyrics","autoeq"],
+                 "settings":[
+                   {"key":"sources","type":"select","default":"all"},
+                   {"key":"prefer24bit","type":"toggle","default":true}
+                 ]}
+                """.trimIndent(),
+            ),
+        )
+        route("/search", json("""{"tracks":[]}"""))
+        route("/lyrics", json("""{"syncedLyrics":"[00:01.00] Hello world","source":"LRCLIB"}"""))
+        route("/autoeq", json("""{"profiles":[{"model":"Sony XM5","source":"Vi","parametricText":"Preamp: -4 dB"}]}"""))
+
+        val client = AddonClient(server.url("/").toString().trimEnd('/')) {
+            mapOf("sources" to "archive", "prefer24bit" to "false")
+        }
+        client.search("test", AddonClient.TIER_LOSSLESS)
+        val searchReq = requestFor("/search")
+        assertEquals("archive", searchReq.queryParameter("sources"))
+        assertEquals("false", searchReq.queryParameter("prefer24bit"))
+        assertEquals("LOSSLESS", searchReq.queryParameter("quality"))
+
+        val lyrics = client.lyrics("Track", "Artist", null, 180)
+        assertNotNull(lyrics)
+        assertEquals("[00:01.00] Hello world", lyrics?.syncedLyrics)
+
+        val eq = client.autoeq("Sony")
+        assertEquals("Sony XM5", eq?.profiles?.single()?.model)
+    }
+
+    @Test
     fun `an addon URL is stored normalised so two spellings are one source`() {
         assertEquals(
             AddonClient.normalizeBase("https://a.example.com/manifest.json"),

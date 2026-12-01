@@ -53,7 +53,13 @@ export default defineConfig({
     // Granted at use time, on the extension's own pages: lyric providers the
     // page can't reach itself (grant.html), and discord.com when the user
     // connects Discord (discord.html).
-    optional_host_permissions: [...LYRIC_ORIGINS.map(patternOf), ...(DISCORD_PRESENCE ? DISCORD_ORIGINS : [])],
+    optional_host_permissions: [
+      ...LYRIC_ORIGINS.map(patternOf),
+      'https://*/*',
+      'http://localhost/*',
+      'http://127.0.0.1/*',
+      ...(DISCORD_PRESENCE ? DISCORD_ORIGINS : []),
+    ],
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {

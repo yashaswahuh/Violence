@@ -51,14 +51,22 @@ data class SourceConfig(
      * already break that. Refreshed whenever the manifest is next read.
      */
     val checkValidLossless: Boolean = false,
+    /** User-configured overrides for keys declared in the addon's `settings` manifest schema. */
+    val userSettings: Map<String, String> = emptyMap(),
+    /** Non-null when this source runs a locally imported `.js` module script. */
+    val localModuleId: String? = null,
 ) {
     /** Whether this source is shut out right now because it needs an output that isn't connected. */
     val awaitsLosslessOutput: Boolean
         get() = checkValidLossless && !LosslessOutput.capable
 
-    /** The two manifest switches, without the parts of the config the user set. */
+    /** The two manifest switches and user settings, without the parts that force a rebuild. */
     internal fun withPolicyOf(other: SourceConfig) =
-        copy(allowDownloads = other.allowDownloads, checkValidLossless = other.checkValidLossless)
+        copy(
+            allowDownloads = other.allowDownloads,
+            checkValidLossless = other.checkValidLossless,
+            userSettings = other.userSettings,
+        )
 
     /** What the sources screen and the player show. Never blank. */
     val displayName: String
@@ -105,6 +113,7 @@ object SourceRegistry {
     private var instances: Map<String, MusicSource> = emptyMap()
 
     fun init(context: Context) {
+        com.music.violence.data.sources.module.LocalAddonStorage.init(context)
         // Same repair and degradation as AuthStore; see EncryptedPrefs.
         prefs = EncryptedPrefs.open(context, "bitchord_sources", "bitchord_sources_plain")
 
@@ -331,9 +340,46 @@ object SourceRegistry {
     private fun SourceConfig.tidied(): SourceConfig =
         if (kind == SourceKind.ADDON) copy(baseUrl = AddonClient.normalizeBase(baseUrl)) else this
 
+    fun updateSettings(configId: String, userSettings: Map<String, String>) {
+        val current = config(configId) ?: return
+        if (current.userSettings == userSettings) return
+        publish(configs.value.map { if (it.id == configId) it.copy(userSettings = userSettings) else it })
+        (instances[configId] as? AddonSource)?.clearCompletedTrackCalls()
+    }
+
+    /**
+     * Imports a standalone `.js` Spine module directly on device without needing a remote server.
+     */
+    fun importLocalJs(displayName: String, jsCode: String): Result<SourceConfig> {
+        val trimmed = jsCode.trim()
+        if (trimmed.isBlank()) return Result.failure(AddonException("Module script is empty"))
+        val hasExport = trimmed.contains("searchTracks") || trimmed.contains("getTrackStreamUrl")
+        if (!hasExport) {
+            return Result.failure(
+                AddonException("That script does not define searchTracks or getTrackStreamUrl"),
+            )
+        }
+        val id = UUID.randomUUID().toString()
+        com.music.violence.data.sources.module.LocalAddonStorage.save(id, trimmed)
+        val label = displayName.trim().removeSuffix(".js").ifBlank { "Local Module" }
+        val config = SourceConfig(
+            id = id,
+            kind = SourceKind.CUSTOM_MODULE,
+            label = label,
+            baseUrl = "${com.music.violence.data.sources.module.LocalAddonStorage.SCHEME}$id",
+            enabled = true,
+            localModuleId = id,
+        )
+        add(config)
+        return Result.success(config)
+    }
+
     fun remove(configId: String) {
         val target = config(configId) ?: return
         if (target.kind in BUILT_IN_KINDS) return
+        target.localModuleId?.let {
+            com.music.violence.data.sources.module.LocalAddonStorage.delete(it)
+        }
         publish(configs.value.filterNot { it.id == configId })
     }
 
