@@ -439,9 +439,11 @@ internal class DesktopAddonClient(
         while (true) {
             (quietUntilMs - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
 
+            val authHeaders = com.music.violence.data.sources.addon.AddonAuthSigner.headersFor(url, platform = "desktop")
             val response = http.get(url) {
                 header("Accept", "application/json")
                 header("User-Agent", USER_AGENT)
+                authHeaders.forEach { (k, v) -> header(k, v) }
             }
             val code = response.status.value
             val wait = when {

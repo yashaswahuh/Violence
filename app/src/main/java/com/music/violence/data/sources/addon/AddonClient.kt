@@ -369,10 +369,13 @@ class AddonClient(
         while (true) {
             (quietUntilMs - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
 
-            val request = Request.Builder().url(url)
+            val reqBuilder = Request.Builder().url(url)
                 .header("Accept", "application/json")
                 .header("User-Agent", USER_AGENT)
-                .build()
+            AddonAuthSigner.headersFor(url, platform = "android").forEach { (k, v) ->
+                reqBuilder.header(k, v)
+            }
+            val request = reqBuilder.build()
 
             val wait = client.newCall(request).execute().use { response ->
                 when {

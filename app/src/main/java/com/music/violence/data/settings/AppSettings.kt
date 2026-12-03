@@ -37,11 +37,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 fun AudioQuality.permits(kind: SourceKind): Boolean = when (this) {
     AudioQuality.LOSSLESS -> true
-    // No lossless answer is wanted here, and a source that can serve one is
-    // the slow half of the list: an addon fronting several catalogues walks
-    // all of them before it answers, which is seconds spent to land on a
-    // transcode JioSaavn already has at 320.
-    AudioQuality.HIGH -> !kind.canServeLossless
+    // Allow addons on HIGH so they can serve 320kbps AAC/MP3 (via StreamRequest.Capped)
+    // instead of skipping straight to YouTube Opus.
+    AudioQuality.HIGH -> !kind.canServeLossless || kind == SourceKind.ADDON
     AudioQuality.MEDIUM, AudioQuality.LOW -> kind == SourceKind.YOUTUBE
 }
 

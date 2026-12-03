@@ -1,4 +1,5 @@
 import { getBridge } from '@/extension/bridge';
+import { buildViolenceAuthHeaders } from './addonAuth';
 import { isValidAddonUrl, normalizeAddonBase } from './addonStore';
 import type {
   AddonAutoEqResponse,
@@ -18,33 +19,54 @@ export class AddonPermissionNeededError extends Error {
   }
 }
 
+class HttpStatusError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
+}
+
 async function fetchJson<T>(url: string, timeoutMs = 15_000): Promise<T> {
-  // 1. Direct browser fetch (succeeds immediately for vi-addon and CORS-enabled addons)
+  const authHeaders = await buildViolenceAuthHeaders(url);
+  const headers = { Accept: 'application/json', ...authHeaders };
+
+  // 1. Direct browser fetch (succeeds immediately for HLOK2U and CORS-enabled addons)
   try {
     const res = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      headers,
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new HttpStatusError(res.status);
     return (await res.json()) as T;
   } catch (directError) {
-    // 2. Fallback via browser extension for third-party BitChord addons without CORS
+    // If the server already responded with an HTTP status (e.g. 401/403/404), do not
+    // mask it with an extension fallback.
+    if (directError instanceof HttpStatusError) throw directError;
+
+    // 2. Fallback via browser extension for third-party addons without CORS
     const bridge = getBridge();
     if (!bridge) throw directError;
     try {
       const resp = await bridge.call('addon.fetch', {
         url,
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers,
       });
       if (resp.status < 200 || resp.status >= 300) {
-        throw new Error(`HTTP ${resp.status}`);
+        throw new HttpStatusError(resp.status);
       }
       return JSON.parse(resp.body) as T;
     } catch (bridgeErr) {
       const code = (bridgeErr as { code?: string }).code;
       if (code === 'permission') {
         throw new AddonPermissionNeededError(new URL(url).origin, (bridgeErr as Error).message);
+      }
+      const msg = bridgeErr instanceof Error ? bridgeErr.message : '';
+      if (msg.includes('isn\'t available in this version')) {
+        throw new Error(
+          'Could not reach this addon directly (CORS or network error). If it does not enable CORS, update the Violence extension.',
+        );
       }
       throw bridgeErr;
     }

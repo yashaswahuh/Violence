@@ -40,13 +40,13 @@ export default function AddonLandingPage() {
 
   return (
     <div className={settingsUi.centered}>
-      <PageHeader title="Custom Addon" />
+      <PageHeader title="Violence Custom Addon" />
       <div className={settingsUi.body}>
         <section className={settingsUi.group}>
           <div className={`${settingsUi.row} flex-col !items-start gap-2`}>
-            <h2 className="type-title-3">{nameHint || 'Add Custom Addon'}</h2>
+            <h2 className="type-title-3">{nameHint || 'Add Violence Addon'}</h2>
             <p className="type-callout text-secondary break-all">
-              {valid ? rawUrl : 'This addon link is missing a valid https:// address.'}
+              {valid ? rawUrl : 'This Violence addon link is missing a valid https:// address.'}
             </p>
             {status && <p className="type-callout text-key">{status}</p>}
             {valid && (

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildViolenceAuthHeaders, VIOLENCE_CLIENT_HEADER, VIOLENCE_PROOF_HEADER } from './addonAuth';
 import { buildAddonParams } from './addonClient';
 import { parseAddonTrackKey, toAddonTrackKey } from './addonResolver';
 import { canonicalAddonUrl, isValidAddonUrl, normalizeAddonBase } from './addonStore';
@@ -43,5 +44,18 @@ describe('web addon store & protocol helpers', () => {
     const key = toAddonTrackKey('a1', 'ia:gd77/01.flac');
     expect(parseAddonTrackKey(key)).toEqual({ addonId: 'a1', trackId: 'ia:gd77/01.flac' });
     expect(parseAddonTrackKey('dQw4w9WgXcQ')).toBeNull();
+  });
+
+  it('signs requests with Violence Addon Auth v1 headers', async () => {
+    const headers = await buildViolenceAuthHeaders('https://hlok2u.example.workers.dev/search?q=test', {
+      timestampSec: 1700000000,
+      nonce: '0123456789abcdef',
+    });
+    expect(headers[VIOLENCE_CLIENT_HEADER]).toMatch(/^violence\/web\//);
+    const parts = headers[VIOLENCE_PROOF_HEADER]!.split('.');
+    expect(parts).toHaveLength(3);
+    expect(parts[0]).toBe('1700000000');
+    expect(parts[1]).toBe('0123456789abcdef');
+    expect(parts[2]).toMatch(/^[0-9a-f]{64}$/);
   });
 });

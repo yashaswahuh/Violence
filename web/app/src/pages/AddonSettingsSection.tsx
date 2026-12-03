@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Share2, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import {
   AddonPermissionNeededError,
   fetchAddonAutoEq,
@@ -9,6 +10,7 @@ import {
 import { useAddonStore } from '@/playback/addons/addonStore';
 import type { AddonAutoEqProfile, AddonConfig } from '@/playback/addons/types';
 import { parseParametricEq, useWebAutoEq } from '@/playback/autoeq/webAutoEq';
+import { searchBuiltInAutoEq, type BuiltInAutoEqProfile } from '@/playback/autoeq/webAutoEqDb';
 import { Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -23,9 +25,32 @@ export function AddonSettingsSection() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const autoEq = useWebAutoEq();
+  const [builtInEqResults, setBuiltInEqResults] = useState<BuiltInAutoEqProfile[]>([]);
   const [eqResults, setEqResults] = useState<AddonAutoEqProfile[]>([]);
   const [eqQuery, setEqQuery] = useState('');
   const [eqBusy, setEqBusy] = useState(false);
+
+  useEffect(() => {
+    const trimmed = eqQuery.trim();
+    if (!trimmed) {
+      setBuiltInEqResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void searchBuiltInAutoEq(trimmed, 25)
+        .then((rows) => {
+          if (!cancelled) setBuiltInEqResults(rows);
+        })
+        .catch(() => {
+          if (!cancelled) setBuiltInEqResults([]);
+        });
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [eqQuery]);
 
   async function handleAdd() {
     if (!urlInput.trim() || busy) return;
@@ -240,14 +265,17 @@ export function AddonSettingsSection() {
         })}
       </section>
       <p className={settingsUi.footer}>
-        BitChord-compatible addons are tried in order above YouTube Music for FLAC and high-bitrate streams.
+        Violence addons are tried in order above YouTube Music for FLAC and high-bitrate streams.{' '}
+        <Link to="/docs" className="text-key underline">
+          Addon Docs
+        </Link>
       </p>
 
       <h2 className={settingsUi.sectionHeader}>Headphone AutoEQ</h2>
       <section className={settingsUi.group}>
         <Toggle
           label="AutoEQ Calibration"
-          detail={autoEq.profile ? `${autoEq.profile.model} (${autoEq.profile.bands.length} bands)` : 'Import a ParametricEQ.txt or load from an addon'}
+          detail={autoEq.profile ? `${autoEq.profile.model} (${autoEq.profile.bands.length} bands)` : 'Search 8,850+ headphones below or import a .txt'}
           checked={autoEq.enabled}
           onChange={autoEq.setEnabled}
         />
@@ -265,18 +293,31 @@ export function AddonSettingsSection() {
             type="text"
             value={eqQuery}
             onChange={(e) => setEqQuery(e.target.value)}
-            placeholder="Search addon AutoEQ (e.g. Sony)"
+            placeholder="Search headphone or IEM (e.g. Tangzu, Sony)"
             className="min-w-0 flex-1 rounded-[8px] border-0 bg-quaternary px-2.5 py-1 type-callout text-primary placeholder:text-tertiary"
           />
-          <button
-            type="button"
-            disabled={eqBusy || addons.every((a) => !a.enabled)}
-            onClick={() => void loadAddonEq()}
-            className={settingsUi.inlineButton}
-          >
-            {eqBusy ? 'Loading…' : 'From Addons'}
-          </button>
+          {addons.some((a) => a.enabled) && (
+            <button
+              type="button"
+              disabled={eqBusy}
+              onClick={() => void loadAddonEq()}
+              className={settingsUi.inlineButton}
+            >
+              {eqBusy ? 'Loading…' : 'From Addons'}
+            </button>
+          )}
         </div>
+        {builtInEqResults.map((p) => (
+          <button
+            key={`db_${p.model}_${p.source}_${p.category}`}
+            type="button"
+            className={`${settingsUi.integrationPlain} ${settingsUi.linkRow}`}
+            onClick={() => autoEq.setProfile(p, true)}
+          >
+            <span className={settingsUi.integrationName}>{p.model}</span>
+            <span className={settingsUi.value}>{[p.source, p.category].filter(Boolean).join(' · ')}</span>
+          </button>
+        ))}
         {eqResults.map((p) => (
           <button
             key={`${p.model}_${p.source ?? ''}`}
