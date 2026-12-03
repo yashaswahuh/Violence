@@ -13,6 +13,13 @@
 
 [**About This Fork**](#about-this-fork) · [**Screenshots**](#screenshots) · [**Features**](#features) · [**Disclaimer**](#disclaimer) · [**License**](#license)
 
+<br/>
+<br/>
+
+<a href="https://discord.gg/jngUbkBnxw">
+  <img src="https://img.shields.io/badge/Join_Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join Discord" />
+</a>
+
 </div>
 
 ## About this fork
