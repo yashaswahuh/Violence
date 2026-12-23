@@ -63,10 +63,15 @@ data class StyleState(
      * 4 dp grid. The look of the style (glow, glass, headings) is untouched. See [UnslopCopy].
      */
     val unslop: Boolean = false,
+    /**
+     * Pixelfall (experimental): a five-stop curved glow with slanted falling curtains, stippled pixel
+     * dispersion and tactile grain driven by song accents. Used instead of the style: only one is ever on.
+     */
+    val pixelfall: Boolean = false,
 ) {
-    /** The motion that actually runs: none in LITE, none under reduce motion. */
+    /** The motion that actually runs: none when both Style and Pixelfall are off, none in LITE, none under reduce motion. */
     val effectiveMotion: StyleMotion
-        get() = if (!enabled || capability == StyleCapability.LITE || reduceMotion) StyleMotion.OFF else motion
+        get() = if ((!enabled && !pixelfall) || capability == StyleCapability.LITE || reduceMotion) StyleMotion.OFF else motion
 
     companion object {
         val DISABLED = StyleState(

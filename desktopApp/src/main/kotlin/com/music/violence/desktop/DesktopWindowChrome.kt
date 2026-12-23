@@ -27,8 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -55,7 +59,7 @@ internal fun DesktopTitleBar() {
         Modifier
             .fillMaxWidth()
             .height(CAPTION_HEIGHT)
-            .desktopWindowGlass(),
+            .desktopWindowGlass(DesktopChromeEdge.BOTTOM),
     ) {
         Box(Modifier.fillMaxSize()) {
             DesktopWindowButtons(Modifier.align(Alignment.CenterStart))
@@ -143,53 +147,121 @@ internal fun DesktopWindowButtons(modifier: Modifier = Modifier) {
 
     Row(
         modifier = modifier.height(CAPTION_HEIGHT).padding(start = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(0.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (DesktopPlatform.isMac) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MacCaptionButton("Close", MAC_CLOSE, onClick = actions.close, inactiveFill = inactiveFill) { glyph ->
-            val reach = GLYPH_HALF.toPx()
-            val line = HAIRLINE.toPx()
-            drawLine(
-                color = glyph,
-                start = Offset(center.x - reach, center.y - reach),
-                end = Offset(center.x + reach, center.y + reach),
-                strokeWidth = line,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = glyph,
-                start = Offset(center.x + reach, center.y - reach),
-                end = Offset(center.x - reach, center.y + reach),
-                strokeWidth = line,
-                cap = StrokeCap.Round,
-            )
-        }
-        MacCaptionButton("Minimize", MAC_MINIMIZE, onClick = actions.minimize, inactiveFill = inactiveFill) { glyph ->
-            drawLine(
-                color = glyph,
-                start = Offset(center.x - GLYPH_HALF.toPx(), center.y),
-                end = Offset(center.x + GLYPH_HALF.toPx(), center.y),
-                strokeWidth = HAIRLINE.toPx(),
-                cap = StrokeCap.Round,
-            )
-        }
-        MacCaptionButton(
-            if (maximized) "Restore" else "Maximize",
-            MAC_MAXIMIZE,
-            onClick = actions.toggleMaximize,
-            inactiveFill = inactiveFill,
-        ) { glyph ->
-            val reach = GLYPH_HALF.toPx()
-            val line = HAIRLINE.toPx()
-            // The opposing corner marks used by macOS' green zoom control. They remain legible at
-            // 100% Windows scaling, unlike a tiny outlined square.
-            drawLine(glyph, Offset(center.x - reach, center.y + reach), Offset(center.x + reach, center.y - reach), line, StrokeCap.Round)
-            drawLine(glyph, Offset(center.x + reach, center.y - reach), Offset(center.x + 1.dp.toPx(), center.y - reach), line, StrokeCap.Round)
-            drawLine(glyph, Offset(center.x + reach, center.y - reach), Offset(center.x + reach, center.y - 1.dp.toPx()), line, StrokeCap.Round)
-            drawLine(glyph, Offset(center.x - reach, center.y + reach), Offset(center.x - 1.dp.toPx(), center.y + reach), line, StrokeCap.Round)
-            drawLine(glyph, Offset(center.x - reach, center.y + reach), Offset(center.x - reach, center.y + 1.dp.toPx()), line, StrokeCap.Round)
+        if (DesktopPlatform.isMac) {
+            MacCaptionButton("Close", MAC_CLOSE, onClick = actions.close, inactiveFill = inactiveFill) { glyph ->
+                val reach = GLYPH_HALF.toPx()
+                val line = HAIRLINE.toPx()
+                drawLine(
+                    color = glyph,
+                    start = Offset(center.x - reach, center.y - reach),
+                    end = Offset(center.x + reach, center.y + reach),
+                    strokeWidth = line,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = glyph,
+                    start = Offset(center.x + reach, center.y - reach),
+                    end = Offset(center.x - reach, center.y + reach),
+                    strokeWidth = line,
+                    cap = StrokeCap.Round,
+                )
+            }
+            MacCaptionButton("Minimize", MAC_MINIMIZE, onClick = actions.minimize, inactiveFill = inactiveFill) { glyph ->
+                drawLine(
+                    color = glyph,
+                    start = Offset(center.x - GLYPH_HALF.toPx(), center.y),
+                    end = Offset(center.x + GLYPH_HALF.toPx(), center.y),
+                    strokeWidth = HAIRLINE.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+            MacCaptionButton(
+                if (maximized) "Restore" else "Maximize",
+                MAC_MAXIMIZE,
+                onClick = actions.toggleMaximize,
+                inactiveFill = inactiveFill,
+            ) { glyph ->
+                val reach = GLYPH_HALF.toPx()
+                val line = HAIRLINE.toPx()
+                drawLine(glyph, Offset(center.x - reach, center.y + reach), Offset(center.x + reach, center.y - reach), line, StrokeCap.Round)
+                drawLine(glyph, Offset(center.x + reach, center.y - reach), Offset(center.x + 1.dp.toPx(), center.y - reach), line, StrokeCap.Round)
+                drawLine(glyph, Offset(center.x + reach, center.y - reach), Offset(center.x + reach, center.y - 1.dp.toPx()), line, StrokeCap.Round)
+                drawLine(glyph, Offset(center.x - reach, center.y + reach), Offset(center.x - 1.dp.toPx(), center.y + reach), line, StrokeCap.Round)
+                drawLine(glyph, Offset(center.x - reach, center.y + reach), Offset(center.x - reach, center.y + 1.dp.toPx()), line, StrokeCap.Round)
+            }
+        } else {
+            val glyphAlpha = if (isFocused) 0.78f else 0.46f
+            WindowsCaptionButton("Close", glyphAlpha, onClick = actions.close) { glyph ->
+                val half = 4.dp.toPx()
+                val stroke = 1.15.dp.toPx()
+                drawLine(glyph, Offset(center.x - half, center.y - half), Offset(center.x + half, center.y + half), stroke, StrokeCap.Round)
+                drawLine(glyph, Offset(center.x + half, center.y - half), Offset(center.x - half, center.y + half), stroke, StrokeCap.Round)
+            }
+            WindowsCaptionButton("Minimize", glyphAlpha, onClick = actions.minimize) { glyph ->
+                val half = 4.5.dp.toPx()
+                drawLine(glyph, Offset(center.x - half, center.y), Offset(center.x + half, center.y), 1.15.dp.toPx(), StrokeCap.Round)
+            }
+            WindowsCaptionButton(if (maximized) "Restore" else "Maximize", glyphAlpha, onClick = actions.toggleMaximize) { glyph ->
+                val stroke = 1.1.dp.toPx()
+                if (!maximized) {
+                    val side = 8.dp.toPx()
+                    drawRect(
+                        color = glyph,
+                        topLeft = Offset(center.x - side / 2f, center.y - side / 2f),
+                        size = Size(side, side),
+                        style = Stroke(width = stroke),
+                    )
+                } else {
+                    val side = 6.5.dp.toPx()
+                    val offset = 2.dp.toPx()
+                    // Front square
+                    drawRect(
+                        color = glyph,
+                        topLeft = Offset(center.x - side / 2f - offset / 2f, center.y - side / 2f + offset / 2f),
+                        size = Size(side, side),
+                        style = Stroke(width = stroke),
+                    )
+                    // Back top-right L
+                    val bx = center.x - side / 2f + offset / 2f
+                    val by = center.y - side / 2f - offset / 2f
+                    drawLine(glyph, Offset(bx, by), Offset(bx + side, by), stroke, StrokeCap.Square)
+                    drawLine(glyph, Offset(bx + side, by), Offset(bx + side, by + side), stroke, StrokeCap.Square)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun WindowsCaptionButton(
+    label: String,
+    baseAlpha: Float,
+    onClick: () -> Unit,
+    glyph: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val hoverBg = if (hovered) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f)
+    val glyphColor = Color.White.copy(alpha = if (hovered) 0.96f else baseAlpha)
+    Box(
+        Modifier
+            .size(width = 26.dp, height = 22.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(hoverBg)
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Default)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = label }
+            .drawBehind { glyph(glyphColor) },
+        contentAlignment = Alignment.Center,
+    ) {}
 }
 
 @Composable

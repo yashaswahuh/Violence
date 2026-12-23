@@ -198,4 +198,14 @@
     <string name="search_library_empty">Yerel Müzik klasörünüzdeki şarkıları arar.</string>
     <string name="search_library_hint">Şarkılar, Sanatçılar ve Albümler</string>
     <string name="search_library_no_results">Yerel Müzik’te “%1$s” ile eşleşen bir şey yok.</string>
+    <string name="radio">Radyo</string>
+    <string name="radio_mixes">Sana özel mixler</string>
+    <string name="radio_artist_stations">Sanatçı radyoları</string>
+    <string name="radio_artist_label">%1$s Radyosu</string>
+    <string name="radio_song_stations">Son dinlediklerinden</string>
+    <string name="radio_genre_stations">Tür radyoları</string>
+    <string name="radio_sign_in">Dinlediklerine göre radyolar için YouTube Music’te oturum aç</string>
+    <string name="pin">Sabitle</string>
+    <string name="unpin">Sabitlemeyi kaldır</string>
+    <string name="library_no_playlists">Henüz çalma listesi yok. Oluşturmak veya içe aktarmak için üstteki + simgesine dokunun.</string>
 </resources>

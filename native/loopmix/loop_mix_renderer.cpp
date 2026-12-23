@@ -1,6 +1,6 @@
 // Violence: the Automix loop mix's renderer. See loop_mix_renderer.h.
 //
-// Copyright (C) 2026 Kushagra Singh. GPL-3.0-or-later, with the rest of BitChord.
+// Copyright (C) 2026 BitChord. GPL-3.0-or-later.
 #include "loopmix/loop_mix_renderer.h"
 
 #include <algorithm>

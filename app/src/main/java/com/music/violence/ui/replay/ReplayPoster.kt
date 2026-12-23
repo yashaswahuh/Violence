@@ -91,7 +91,12 @@ suspend fun renderReplayPoster(
 
         // The same cover and the same turn of the colour wheel the card on
         // screen was drawn with, so the picture is recognisably that card.
-        drawBackdrop(canvas, covers[lit], page?.let(::storyHue) ?: 0f)
+        drawBackdrop(
+            canvas,
+            covers[lit],
+            page?.let(::storyHue) ?: 0f,
+            sea = com.music.violence.ui.components.OceanGif.videoStill(context),
+        )
         var y = drawHeader(canvas, context, type, summary, holder, memberSince)
         if (page == null) {
             y = drawTotals(canvas, context, type, summary, y)
@@ -299,7 +304,26 @@ internal fun drawBackdrop(
     lead: Bitmap?,
     hue: Float,
     height: Float = POSTER_H.toFloat(),
+    /** A frame of the sea: when given, the poster is painted on it instead of on the sleeve's colours. */
+    sea: Bitmap? = null,
 ) {
+    if (sea != null) {
+        // Cropped to the frame, never stretched; the same ink goes over it as over the mesh.
+        val scale = maxOf(POSTER_W / sea.width.toFloat(), height / sea.height.toFloat())
+        val dw = sea.width * scale
+        val dh = sea.height * scale
+        val dst = android.graphics.RectF((POSTER_W - dw) / 2f, (height - dh) / 2f, (POSTER_W + dw) / 2f, (height + dh) / 2f)
+        canvas.drawBitmap(sea, null, dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        val ink = Paint()
+        ink.shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, height,
+            intArrayOf(0x73000000, 0x80000000.toInt(), 0xD9000000.toInt()),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, POSTER_W.toFloat(), height, ink)
+        return
+    }
     val colors = paletteOf(lead).map { rotated(it, hue) }
     canvas.drawColor(dimmed(colors.first()))
 

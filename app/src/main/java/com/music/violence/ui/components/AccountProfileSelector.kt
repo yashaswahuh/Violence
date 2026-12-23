@@ -1,5 +1,9 @@
 package com.music.violence.ui.components
 
+import com.music.violence.ui.eglass.glassFloorColor
+import com.music.violence.ui.eglass.GlassOpticsPresets
+import com.music.violence.ui.eglass.glassPane
+import com.music.violence.ui.eglass.enhancedGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,7 +102,8 @@ fun AccountProfileSelector(
     val accountGlass by ViolenceStyleSettings.accountLiquidGlass.collectAsStateWithLifecycle()
     val liquid = styled && accountGlass && LocalLiquidGlassEnabled.current && isGlassSupported() &&
         !reduceDynamicBlur && !panelSolid
-    val menuShape = if (liquid) RoundedCornerShape(30.dp) else shape
+    val enhanced = enhancedGlass()
+    val menuShape = if (liquid || enhanced) RoundedCornerShape(30.dp) else shape
     val liquidGlass = if (liquid) {
         Modifier.accountLiquidGlass(LocalAppBackdrop.current, menuShape, panelTint ?: Color(0xFF121214))
     } else {
@@ -134,7 +139,15 @@ fun AccountProfileSelector(
                 .then(if (styled) Modifier.fillMaxWidth(0.80f) else Modifier.fillMaxWidth())
                 .clip(menuShape)
                 .then(
-                    if (liquid) {
+                    if (enhanced) {
+                        // The kit's surface glass over the live page.
+                        Modifier.glassPane(
+                            RoundedCornerShape(30.dp),
+                            GlassOpticsPresets.surface(dark),
+                            glassFloorColor(),
+                            LocalAppBackdrop.current.takeIf { !reduceDynamicBlur && isGlassSupported() },
+                        )
+                    } else if (liquid) {
                         liquidGlass
                     } else if (reduceDynamicBlur || panelSolid) {
                         Modifier.background(
@@ -149,7 +162,7 @@ fun AccountProfileSelector(
                 )
                 // Style on: a faint sheen from the top edge, the way light falls on glass.
                 .then(
-                    if (styled && !liquid && !panelSolid && !reduceDynamicBlur) {
+                    if (styled && !liquid && !enhanced && !panelSolid && !reduceDynamicBlur) {
                         Modifier.background(
                             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f))),
                         )
@@ -158,7 +171,9 @@ fun AccountProfileSelector(
                     },
                 )
                 .then(
-                    if (styled) {
+                    if (enhanced) {
+                        Modifier
+                    } else if (styled) {
                         Modifier.violenceGlassRim(menuShape)
                     } else {
                         // The same hairline the mini player and the nav bar wear.

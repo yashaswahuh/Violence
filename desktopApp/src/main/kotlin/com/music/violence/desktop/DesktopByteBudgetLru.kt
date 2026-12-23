@@ -40,6 +40,15 @@ internal class DesktopByteBudgetLru<V : Any>(
         held = 0L
     }
 
+    /** Trims cold entries down to [targetBytes] (used when the window is hidden or minimized). */
+    fun trimTo(targetBytes: Long) = synchronized(entries) {
+        val iterator = entries.entries.iterator()
+        while (held > targetBytes && entries.size > 1 && iterator.hasNext()) {
+            held -= sizeOf(iterator.next().value)
+            iterator.remove()
+        }
+    }
+
     /** Drops the coldest entries until the budget is met, always leaving the newest. */
     private fun trim() {
         val iterator = entries.entries.iterator()

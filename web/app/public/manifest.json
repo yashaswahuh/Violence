@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "Violence",
   "short_name": "Violence",
   "description": "Aesthetic YouTube Music web client inspired by Apple Music.",
@@ -21,6 +22,12 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"
+    },
+    {
+      "src": "Logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

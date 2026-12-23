@@ -79,12 +79,14 @@ class StyleCoreTest {
     }
 
     @Test
-    fun clampAccentKeepsSaturationAndLightnessInRange() {
+    fun clampAccentKeepsPerceptualLightnessChromaAndHueInRange() {
         for (c in listOf(0xFF0000FF.toInt(), 0xFFFF0000.toInt(), 0xFF0A0AFF.toInt(), 0xFF332211.toInt(), 0xFFFFEECC.toInt())) {
             if (AccentMath.isNeutral(c)) continue
-            val hsl = AccentMath.toHsl(AccentMath.clampAccent(c))
-            assertTrue(hsl.s in 0.54f..0.91f, "s=${hsl.s}")
-            assertTrue(hsl.l in 0.44f..0.66f, "l=${hsl.l}")
+            val before = AccentMath.toOklch(c)
+            val after = AccentMath.toOklch(AccentMath.clampAccent(c))
+            assertTrue(after.l in 0.56f..0.88f, "oklch.l=${after.l}")
+            assertTrue(after.c in 0.08f..0.24f, "oklch.c=${after.c}")
+            assertTrue(AccentMath.hueDistance(before.h, after.h) < 4f, "hue drifted: ${before.h} -> ${after.h}")
         }
     }
 

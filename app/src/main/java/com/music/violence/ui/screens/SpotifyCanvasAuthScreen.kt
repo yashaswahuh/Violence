@@ -9,12 +9,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.music.violence.ui.icons.SfIcons
-import androidx.compose.material3.Button
+import com.music.violence.ui.eglass.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.music.violence.ui.eglass.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.music.violence.ui.eglass.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import com.music.violence.ui.components.IosSwitch
 import com.music.violence.ui.theme.stableStatusBarInsets

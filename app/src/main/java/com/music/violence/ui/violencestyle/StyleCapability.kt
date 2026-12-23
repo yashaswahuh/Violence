@@ -48,8 +48,7 @@ object StyleCapabilityRules {
         state: StyleState,
         appInForeground: Boolean,
         playerCoversPage: Boolean,
-    ): Boolean = state.enabled &&
-        state.background != StyleBackground.OFF &&
+    ): Boolean = (state.pixelfall || (state.enabled && state.background != StyleBackground.OFF)) &&
         state.effectiveMotion != StyleMotion.OFF &&
         appInForeground &&
         !playerCoversPage

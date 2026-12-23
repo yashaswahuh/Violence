@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the Violence friends database every day
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

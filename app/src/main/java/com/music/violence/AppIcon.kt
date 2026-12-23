@@ -22,9 +22,13 @@ enum class AppIcon(
     /** False for the variants no longer offered in Settings; they stay installable-state-aware so switching away turns them off. */
     val listed: Boolean = true,
 ) {
-    Blue("LauncherBlue", R.mipmap.ic_v_blue, R.string.app_icon_blue),
-    Red("LauncherRed", R.mipmap.ic_v_red, R.string.app_icon_red),
-    Pink("LauncherPink", R.mipmap.ic_v_pink, R.string.app_icon_pink),
+    Blue("LauncherBlue", R.mipmap.ic_logo_blue, R.string.app_icon_blue),
+    Crimson("LauncherLogoCrimson", R.mipmap.ic_logo_crimson, R.string.app_icon_crimson),
+    Ember("LauncherLogoEmber", R.mipmap.ic_logo_ember, R.string.app_icon_ember),
+    Copper("LauncherLogoCopper", R.mipmap.ic_logo_copper, R.string.app_icon_copper),
+    Porcelain("LauncherLogoPorcelain", R.mipmap.ic_logo_porcelain, R.string.app_icon_porcelain),
+    Cream("LauncherLogoCream", R.mipmap.ic_logo_cream, R.string.app_icon_cream),
+    Obsidian("LauncherLogoObsidian", R.mipmap.ic_logo_obsidian, R.string.app_icon_obsidian),
     Minimal("LauncherDefault", R.mipmap.ic_launcher, R.string.app_icon_minimal),
     Monochrome("LauncherMonochrome", R.mipmap.ic_monochrome, R.string.app_icon_monochrome),
     OrbYellow("LauncherOrbYellow", R.mipmap.ic_orb_yellow, R.string.app_icon_orb_yellow, R.mipmap.ic_orb_yellow_foreground),

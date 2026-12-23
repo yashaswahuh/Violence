@@ -2,6 +2,8 @@ import { AutoDJ, type AutomixHost, type AutoDJSnapshot } from './engine/autodj';
 import { Deck } from './engine/deck';
 import { LoopDeck } from './engine/loopDeck';
 import type { TransitionPlan } from './engine/transition-scheduler';
+import { audioPulse } from '@/playback/audioPulse';
+import { WebVocalDuckChain } from '@/playback/singMode';
 
 export type { AutomixHost, AutoDJSnapshot, TransitionPlan };
 export type { MixWindow } from './engine/autodj';
@@ -15,6 +17,8 @@ export interface AutomixGraph {
   ctx: AudioContext;
   /** The user's volume and mute. */
   master: GainNode;
+  vocalDuck: WebVocalDuckChain;
+  analyser: AnalyserNode;
   decks: Deck[];
   dj: AutoDJ;
 }
@@ -33,11 +37,16 @@ export function createAutomixGraph(
   const ctx = new AudioContext({ latencyHint: 'playback' });
   void ctx.resume();
   const master = new GainNode(ctx, { gain: 1 });
-  master.connect(ctx.destination);
+  const vocalDuck = new WebVocalDuckChain(ctx);
+  const analyser = new AnalyserNode(ctx, { fftSize: 256, smoothingTimeConstant: 0.4 });
+  master.connect(vocalDuck.input);
+  vocalDuck.output.connect(ctx.destination);
+  vocalDuck.output.connect(analyser);
+  audioPulse.attachAnalyser(analyser);
   const decks = audios.map((audio, n) => new Deck(n === 0 ? 'A' : 'B', ctx, audio, master));
   // the loop mix's stretch decks (AutoMix's own), built the first time a loop mix is prepared
   let loops: Promise<[LoopDeck, LoopDeck]> | null = null;
   const loopDecks = () => (loops ??= Promise.all([LoopDeck.create(ctx, master), LoopDeck.create(ctx, master)]));
   const dj = new AutoDJ({ ctx, loopDecks, ...host(decks) }, onUpdate);
-  return { ctx, master, decks, dj };
+  return { ctx, master, vocalDuck, analyser, decks, dj };
 }

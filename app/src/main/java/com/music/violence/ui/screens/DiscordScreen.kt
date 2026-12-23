@@ -394,6 +394,7 @@ fun DiscordScreen(
             SettingsGroup {
                 DestructiveRow(
                     label = stringResource(R.string.disconnect),
+                    slideLabel = stringResource(R.string.eg_slide_disconnect),
                     onClick = { AppSettings.clearDiscordAccount() },
                 )
             }

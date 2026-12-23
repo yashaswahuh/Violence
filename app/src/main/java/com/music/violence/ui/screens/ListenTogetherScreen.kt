@@ -1,5 +1,12 @@
 package com.music.violence.ui.screens
 
+import com.music.violence.ui.eglass.glassIsDark
+import com.music.violence.ui.eglass.glassFloorColor
+import com.music.violence.ui.eglass.GlassOpticsPresets
+import com.music.violence.ui.eglass.glassPane
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.GlassToastType
+import com.music.violence.ui.eglass.AppToast
 import com.music.violence.ui.components.GlassBottomSheet
 import com.music.violence.ui.components.GlassAlertDialog
 import com.music.violence.ui.icons.SfIcons
@@ -45,15 +52,14 @@ import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
+import com.music.violence.ui.eglass.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import com.music.violence.ui.components.IosSwitch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.music.violence.ui.eglass.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -533,11 +539,12 @@ fun ListenTogetherScreen(
                     },
                     onCopyCode = {
                         clipboard.setText(AnnotatedString(state.code.orEmpty()))
-                        Toast.makeText(
+                        AppToast.show(
                             context,
                             context.getString(R.string.copy_code),
                             Toast.LENGTH_SHORT,
-                        ).show()
+                            type = GlassToastType.Success,
+                        )
                     },
                 )
             }
@@ -591,6 +598,36 @@ fun ListenTogetherScreen(
                     sheet = PartySheet.JoinCode
                 },
             )
+            if (signedIn && ListenTogether.hasServer) {
+                SettingsGroup(topSpacing = 14.dp) {
+                    SettingsRow(
+                        icon = SfIcons.Share,
+                        title = stringResource(R.string.handoff_title),
+                        subtitle = stringResource(R.string.handoff_subtitle),
+                        enabled = !busy,
+                        onClick = {
+                            if (busy) return@SettingsRow
+                            busy = true
+                            failure = null
+                            scope.launch {
+                                ListenTogether.createParty(nickname, 2)
+                                    .onSuccess { code ->
+                                        val handoffUri = webLinkFor(code) ?: "violence://party/$code"
+                                        clipboard.setText(AnnotatedString(handoffUri))
+                                        com.music.violence.ui.eglass.AppToast.show(
+                                            context,
+                                            context.getString(R.string.handoff_ready, code),
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        )
+                                        sendText(handoffUri)
+                                    }
+                                    .onFailure { failure = it.message }
+                                busy = false
+                            }
+                        },
+                    )
+                }
+            }
             // A build with no built-in server and no address typed in: say so, rather than
             // leaving two dead buttons.
             if (!ListenTogether.hasServer) {
@@ -910,8 +947,15 @@ private fun CodeCell(
             // surfaceVariant, because these now live in a sheet whose container
             // is the page background: a cell painted in that colour is a cell
             // nobody can see.
-            .background(MaterialTheme.colorScheme.surfaceVariant, CODE_CELL_SHAPE)
-            .border(1.5.dp, ring, CODE_CELL_SHAPE),
+            .then(
+                if (enhancedGlass()) {
+                    Modifier.glassPane(CODE_CELL_SHAPE, GlassOpticsPresets.clear(glassIsDark()), glassFloorColor())
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, CODE_CELL_SHAPE)
+                },
+            )
+            // On glass only the lit cell needs a ring: every pane has its own rim.
+            .border(1.5.dp, if (enhancedGlass() && !active) Color.Transparent else ring, CODE_CELL_SHAPE),
         contentAlignment = Alignment.Center,
     ) {
         if (char != null) {
@@ -1202,7 +1246,7 @@ private fun PartyActivityList(entries: List<PartyActivity>) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(156.dp)
-                .background(MaterialTheme.colorScheme.surface)
+                .background(if (enhancedGlass()) Color.Transparent else MaterialTheme.colorScheme.surface)
                 .verticalScroll(logScroll)
                 .padding(horizontal = ROW_INSET, vertical = 8.dp),
         ) {

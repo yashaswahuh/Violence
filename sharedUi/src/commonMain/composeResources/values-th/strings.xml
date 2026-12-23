@@ -198,4 +198,14 @@
     <string name="search_library_empty">ค้นหาเพลงในโฟลเดอร์เพลงในเครื่องของคุณ</string>
     <string name="search_library_hint">เพลง ศิลปิน และอัลบั้ม</string>
     <string name="search_library_no_results">ไม่มีอะไรในเพลงในเครื่องตรงกับ “%1$s”</string>
+    <string name="radio">วิทยุ</string>
+    <string name="radio_mixes">มิกซ์สำหรับคุณ</string>
+    <string name="radio_artist_stations">สถานีศิลปิน</string>
+    <string name="radio_artist_label">วิทยุ %1$s</string>
+    <string name="radio_song_stations">จากเพลงที่เพิ่งฟัง</string>
+    <string name="radio_genre_stations">สถานีตามแนวเพลง</string>
+    <string name="radio_sign_in">ลงชื่อเข้าใช้ YouTube Music เพื่อรับสถานีจากการฟังของคุณ</string>
+    <string name="pin">ปักหมุด</string>
+    <string name="unpin">ยกเลิกปักหมุด</string>
+    <string name="library_no_playlists">ยังไม่มีเพลย์ลิสต์ แตะ + ด้านบนเพื่อสร้างหรือนำเข้า</string>
 </resources>

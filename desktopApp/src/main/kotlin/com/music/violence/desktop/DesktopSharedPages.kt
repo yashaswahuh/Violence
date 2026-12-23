@@ -41,6 +41,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.music.violence.data.canvas.CanvasArtwork
 import com.music.violence.data.model.SearchHistoryEntity
 import com.music.violence.data.settings.LibrarySort
 import com.music.violence.data.settings.LibraryViewType
@@ -96,6 +97,11 @@ internal object DesktopAppUiHost : AppUiHost {
     override fun downloadedIds(): Set<String> {
         val ids by downloaded.collectAsState()
         return ids
+    }
+
+    override suspend fun releaseMotion(album: String, artist: String): CanvasArtwork? {
+        if (!DesktopPlayerSettings.animatedCanvas.value) return null
+        return DesktopCanvasClient.lookupAlbum(album, artist)?.toShared()
     }
 
     private const val KEY_SWIPE_PLAY_NEXT = "swipe_play_next"
@@ -312,15 +318,21 @@ internal fun DesktopCircleButton(
     contentDescription: String,
     onClick: () -> Unit,
     size: Dp = 50.dp,
+    active: Boolean = false,
 ) {
     Box(
         Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f))
+            .background(if (active) Color(0x40FA586A) else Color.White.copy(alpha = 0.12f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription, tint = Color.White, modifier = Modifier.size(size * 0.44f))
+        Icon(
+            icon,
+            contentDescription,
+            tint = if (active) Color(0xFFFA586A) else Color.White,
+            modifier = Modifier.size(size * 0.44f),
+        )
     }
 }

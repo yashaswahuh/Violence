@@ -198,4 +198,14 @@
     <string name="search_library_empty">מחפש את השירים בתיקיית המוזיקה המקומית שלכם.</string>
     <string name="search_library_hint">שירים, אמנים ואלבומים</string>
     <string name="search_library_no_results">אין דבר במוזיקה המקומית שתואם ל-„%1$s”.</string>
+    <string name="radio">רדיו</string>
+    <string name="radio_mixes">מיקסים בשבילך</string>
+    <string name="radio_artist_stations">תחנות אמנים</string>
+    <string name="radio_artist_label">רדיו %1$s</string>
+    <string name="radio_song_stations">מההשמעות האחרונות שלך</string>
+    <string name="radio_genre_stations">תחנות לפי ז׳אנר</string>
+    <string name="radio_sign_in">התחברו ל-YouTube Music כדי לקבל תחנות לפי ההאזנה שלכם</string>
+    <string name="pin">נעץ</string>
+    <string name="unpin">בטל נעיצה</string>
+    <string name="library_no_playlists">אין עדיין פלייליסטים. הקישו על + למעלה כדי ליצור או לייבא.</string>
 </resources>

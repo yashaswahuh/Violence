@@ -112,7 +112,12 @@ import com.music.violence.data.model.TopPickMood
 import com.music.violence.data.model.artworkAt
 import com.music.violence.sharedui.resources.*
 import com.music.violence.ui.components.PAGE_GUTTER
+import com.music.violence.ui.violencestyle.LocalViolencePixelfall
 import com.music.violence.ui.violencestyle.LocalViolenceShared
+import com.music.violence.ui.violencestyle.PixelfallHeroCornerDp
+import com.music.violence.ui.violencestyle.PixelfallLiftReach
+import com.music.violence.ui.violencestyle.pixelfallLift
+import com.music.violence.ui.violencestyle.pixelfallSheen
 import com.music.violence.ui.violencestyle.ViolenceCardScrim
 import com.music.violence.ui.violencestyle.ViolenceHeroCornerDp
 import com.music.violence.ui.violencestyle.ViolenceSectionHeader
@@ -124,6 +129,9 @@ import com.music.violence.ui.components.ShimmerBox
 import com.music.violence.ui.components.contextClick
 import com.music.violence.ui.components.longPressMenuClickable
 import com.music.violence.ui.components.thumbnailBorder
+import com.music.violence.ui.effects.DecryptedText
+import com.music.violence.ui.effects.LocalUiEffects
+import com.music.violence.ui.effects.pixelCard
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.PI
@@ -158,7 +166,7 @@ private fun topPickWidth(available: Dp): Dp = minOf(available * TOP_PICK_FRACTIO
 @Composable
 internal fun TopPicksShelf(
     picks: List<TopPick>,
-    /** The account's name, for "Kushagra's Station". Null shows "Your Station". */
+    /** The account's name, for "Alex's Station". Null shows "Your Station". */
     listenerName: String?,
     /** The card, and the title it was showing — the station's name for the queue. */
     onClick: (TopPick, String) -> Unit,
@@ -177,13 +185,19 @@ internal fun TopPicksShelf(
     val density = LocalDensity.current
     val spacingPx = with(density) { 14.dp.roundToPx() }
     val defaultLeadOffset = with(density) { PAGE_GUTTER.roundToPx() }
-    Column(Modifier.padding(bottom = 26.dp)) {
+    // Pixelfall lifts its cards off the page, and the row leaves the room their shadow needs.
+    val lifted = LocalViolencePixelfall.current != null
+    Column(Modifier.padding(bottom = if (lifted) 26.dp - PixelfallLiftReach else 26.dp)) {
         SectionHeader(stringResource(Res.string.top_picks_for_you), hero = true)
         BoxWithConstraints {
             val cardWidth = topPickWidth(maxWidth)
             PausedWhileScrolling(rowState) {
                 ShelfRow(
-                    contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                    contentPadding = if (lifted) {
+                        PaddingValues(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 6.dp, bottom = PixelfallLiftReach)
+                    } else {
+                        PaddingValues(horizontal = PAGE_GUTTER)
+                    },
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     state = rowState,
                 ) {
@@ -318,15 +332,25 @@ private fun TopPickCard(
 ) {
     val text = cardText(pick, listenerName)
     val violence = LocalViolenceShared.current
-    val shape = if (violence != null) RoundedCornerShape(ViolenceHeroCornerDp) else TopPickShape
+    val pixelfall = LocalViolencePixelfall.current != null
+    val shape = when {
+        violence != null -> RoundedCornerShape(ViolenceHeroCornerDp)
+        pixelfall -> RoundedCornerShape(PixelfallHeroCornerDp)
+        else -> TopPickShape
+    }
     val longPress = onLongPress?.let { { it(pick) } }
+    val effects = LocalUiEffects.current
+    val pixelAccent = violence?.accent ?: MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .aspectRatio(TOP_PICK_RATIO)
+            .pixelfallLift(shape)
             .clip(shape)
+            .pixelfallSheen(shape)
             .thumbnailBorder(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .violenceCardRim(violence, glowFraction, shape)
+            .pixelCard(enabled = effects.pixelCard, accent = pixelAccent)
             .longPressMenuClickable(onClick = { onClick(pick, text.title) }, onLongClick = longPress)
             .contextClick(longPress),
     ) {
@@ -414,6 +438,7 @@ private fun TopPickCard(
 @Composable
 private fun CardCaption(text: CardText, eyebrowColor: Color, modifier: Modifier) {
     val violence = LocalViolenceShared.current
+    val decryptedOn = LocalUiEffects.current.decryptedText
     if (violence != null) {
         // Violence Style: label, then the title and subtitle, all in the body face (the heading font is for headings only).
         Column(
@@ -421,12 +446,13 @@ private fun CardCaption(text: CardText, eyebrowColor: Color, modifier: Modifier)
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
-            Text(
+            DecryptedText(
                 text = text.eyebrow,
                 style = violence.label,
                 color = Color.White.copy(alpha = 0.9f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                enabled = decryptedOn,
             )
             Text(
                 text = text.title,

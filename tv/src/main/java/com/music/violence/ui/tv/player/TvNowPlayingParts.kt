@@ -94,10 +94,14 @@ import com.music.violence.sharedui.resources.ic_player_play
 import com.music.violence.sharedui.resources.ic_player_previous
 import com.music.violence.ui.icons.ViolenceIcons
 import com.music.violence.data.settings.TvPlayerStyle
+import com.music.violence.data.settings.TvSettings
 import com.music.violence.ui.player.ArtworkMeshBackdrop
 import com.music.violence.ui.player.CanvasArtworkPlayer
 import com.music.violence.ui.player.SyncedLyricsPanel
 import com.music.violence.ui.player.rememberArtworkMesh
+import com.music.violence.ui.tv.TvPixelfallBackdrop
+import com.music.violence.ui.violencestyle.PixelfallLayout
+import com.music.violence.ui.violencestyle.StyleMotion
 import com.music.violence.ui.tv.components.TvActivityIndicator
 import com.music.violence.ui.tv.components.TvArtwork
 import com.music.violence.ui.tv.components.TvButton
@@ -125,10 +129,31 @@ import java.util.Locale
 fun TvPlayerBackground(
     artworkUrl: String?,
     style: TvPlayerStyle,
+    isPlaying: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (style == TvPlayerStyle.AMOLED) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black))
+        return
+    }
+    val pixelfallOn by TvSettings.tvPixelfallEnabled.collectAsState()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsState()
+    if (pixelfallOn) {
+        Box(modifier = modifier.fillMaxSize().background(Color(0xFF05050A))) {
+            TvPixelfallBackdrop(
+                artworkUrl = artworkUrl,
+                layout = PixelfallLayout.PLAYER,
+                playing = isPlaying,
+                running = true,
+                motion = if (reduceMotion) StyleMotion.OFF else StyleMotion.NORMAL,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.24f)),
+            )
+        }
         return
     }
     val mesh = rememberArtworkMesh(imageUrl = artworkUrl)

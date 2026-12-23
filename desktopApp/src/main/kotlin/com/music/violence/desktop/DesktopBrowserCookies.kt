@@ -9,6 +9,7 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.sql.DriverManager
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -140,6 +141,11 @@ internal object DesktopBrowserCookies {
         } else {
             null
         }
+        val macPassword = if (DesktopPlatform.isMac) {
+            profile.secretAttribute?.let(::macKeychainPassword)
+        } else {
+            null
+        }
         val windowsKey = if (DesktopPlatform.isWindows) windowsMasterKey(profile.localState) else null
         return query(database) { connection ->
             val cookies = LinkedHashMap<String, String>()
@@ -157,7 +163,7 @@ internal object DesktopBrowserCookies {
                         val value = when {
                             !plain.isNullOrBlank() -> plain
                             sealed == null || sealed.isEmpty() -> null
-                            else -> decrypt(sealed, host, linuxPassword, windowsKey).also {
+                            else -> decrypt(sealed, host, linuxPassword, macPassword, windowsKey).also {
                                 if (it == null) undecipherable++
                                 if (name in SIGNING_COOKIES && sealed.hasPrefix(APP_BOUND_PREFIX)) {
                                     appBoundSigningCookie = true
@@ -187,11 +193,12 @@ internal object DesktopBrowserCookies {
         sealed: ByteArray,
         host: String,
         keyringPassword: ByteArray?,
+        macPassword: CharArray?,
         windowsKey: ByteArray?,
-    ): String? = if (DesktopPlatform.isWindows) {
-        decryptWindows(sealed, windowsKey, host)
-    } else {
-        decryptLinux(sealed, host, keyringPassword)
+    ): String? = when {
+        DesktopPlatform.isWindows -> decryptWindows(sealed, windowsKey, host)
+        DesktopPlatform.isMac -> decryptMac(sealed, host, macPassword)
+        else -> decryptLinux(sealed, host, keyringPassword)
     }
 
     /** Chromium's AES-GCM cookie format after its browser key has been unwrapped with DPAPI. */
@@ -214,18 +221,36 @@ internal object DesktopBrowserCookies {
         }.getOrNull()
     }
 
+    /** Chromium's cookie encryption on macOS (Keychain Safe Storage + PBKDF2-1003 AES-CBC). */
+    internal fun decryptMac(sealed: ByteArray, host: String, keychainPassword: CharArray?): String? {
+        if (sealed.size <= PREFIX_BYTES) return null
+        val version = String(sealed, 0, PREFIX_BYTES, Charsets.US_ASCII)
+        if (version != "v10") return null
+        val password = keychainPassword?.takeIf { it.isNotEmpty() } ?: return null
+        return decryptPbkdf2Cbc(sealed, host, password, MAC_ITERATIONS)
+    }
+
     /** Chromium's cookie encryption on Linux. */
     private fun decryptLinux(sealed: ByteArray, host: String, keyringPassword: ByteArray?): String? {
         if (sealed.size <= PREFIX_BYTES) return null
         val version = String(sealed, 0, PREFIX_BYTES, Charsets.US_ASCII)
         val password = when (version) {
-            "v10" -> FALLBACK_PASSWORD.toByteArray(Charsets.UTF_8)
-            "v11" -> keyringPassword ?: return null
+            "v10" -> FALLBACK_PASSWORD.toCharArray()
+            "v11" -> keyringPassword?.let { String(it, Charsets.UTF_8).toCharArray() } ?: return null
             else -> return null
         }
+        return decryptPbkdf2Cbc(sealed, host, password, ITERATIONS)
+    }
+
+    private fun decryptPbkdf2Cbc(
+        sealed: ByteArray,
+        host: String,
+        password: CharArray,
+        iterations: Int,
+    ): String? {
         val plain = runCatching {
             val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-                .generateSecret(PBEKeySpec(String(password, Charsets.UTF_8).toCharArray(), SALT, ITERATIONS, KEY_BITS))
+                .generateSecret(PBEKeySpec(password, SALT, iterations, KEY_BITS))
                 .encoded
             Cipher.getInstance("AES/CBC/PKCS5Padding").run {
                 init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(ByteArray(16) { ' '.code.toByte() }))
@@ -234,6 +259,25 @@ internal object DesktopBrowserCookies {
         }.getOrElse { return null }
 
         return String(stripHostDigest(plain, host), Charsets.UTF_8)
+    }
+
+    private fun macKeychainPassword(service: String): CharArray? = if (!DesktopPlatform.isMac) {
+        null
+    } else {
+        runCatching {
+            val process = ProcessBuilder("/usr/bin/security", "find-generic-password", "-w", "-s", service)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            process.outputStream.close()
+            if (!process.waitFor(KEYCHAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                return@runCatching null
+            }
+            if (process.exitValue() != 0) return@runCatching null
+            val secret = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                .trimEnd('\r', '\n')
+            secret.takeIf(String::isNotEmpty)?.toCharArray()
+        }.getOrNull()
     }
 
     /** Cookie databases at schema 24+ bind encrypted values to their host with this prefix. */
@@ -283,6 +327,8 @@ internal object DesktopBrowserCookies {
     private const val FALLBACK_PASSWORD = "peanuts"
     private val SALT = "saltysalt".toByteArray(Charsets.UTF_8)
     private const val ITERATIONS = 1
+    private const val MAC_ITERATIONS = 1003
+    private const val KEYCHAIN_TIMEOUT_SECONDS = 5L
     private const val KEY_BITS = 128
     private const val PREFIX_BYTES = 3
     private const val GCM_NONCE_BYTES = 12
@@ -342,31 +388,54 @@ internal object DesktopBrowserCookies {
         "Opera" to (".config/opera" to "chromium"),
     )
 
+    private val MAC_FIREFOX_ROOTS = listOf(
+        "Firefox" to "Library/Application Support/Firefox/Profiles",
+        "LibreWolf" to "Library/Application Support/librewolf/Profiles",
+        "Waterfox" to "Library/Application Support/Waterfox/Profiles",
+        "Zen" to "Library/Application Support/zen/Profiles",
+    )
+
+    /** Browser to profile root and the macOS Keychain Safe Storage service name. */
+    private val MAC_CHROMIUM_ROOTS = listOf(
+        "Chrome" to ("Library/Application Support/Google/Chrome" to "Chrome Safe Storage"),
+        "Chromium" to ("Library/Application Support/Chromium" to "Chromium Safe Storage"),
+        "Brave" to ("Library/Application Support/BraveSoftware/Brave-Browser" to "Brave Safe Storage"),
+        "Vivaldi" to ("Library/Application Support/Vivaldi" to "Vivaldi Safe Storage"),
+        "Edge" to ("Library/Application Support/Microsoft Edge" to "Microsoft Edge Safe Storage"),
+        "Opera" to ("Library/Application Support/com.operasoftware.Opera" to "Opera Safe Storage"),
+    )
+
     private data class ChromiumRoot(val browser: String, val root: Path, val secretAttribute: String?)
 
-    private fun firefoxRoots(): List<Pair<String, Path>> = if (DesktopPlatform.isWindows) {
-        val roaming = System.getenv("APPDATA")?.let(Paths::get) ?: home.resolve("AppData/Roaming")
-        listOf(
-            "Firefox" to roaming.resolve("Mozilla/Firefox/Profiles"),
-            "LibreWolf" to roaming.resolve("librewolf/Profiles"),
-            "Waterfox" to roaming.resolve("Waterfox/Profiles"),
-            "Zen" to roaming.resolve("zen/Profiles"),
-        )
-    } else {
-        LINUX_FIREFOX_ROOTS.map { (name, relative) -> name to home.resolve(relative) }
+    private fun firefoxRoots(): List<Pair<String, Path>> = when {
+        DesktopPlatform.isWindows -> {
+            val roaming = System.getenv("APPDATA")?.let(Paths::get) ?: home.resolve("AppData/Roaming")
+            listOf(
+                "Firefox" to roaming.resolve("Mozilla/Firefox/Profiles"),
+                "LibreWolf" to roaming.resolve("librewolf/Profiles"),
+                "Waterfox" to roaming.resolve("Waterfox/Profiles"),
+                "Zen" to roaming.resolve("zen/Profiles"),
+            )
+        }
+        DesktopPlatform.isMac -> MAC_FIREFOX_ROOTS.map { (name, relative) -> name to home.resolve(relative) }
+        else -> LINUX_FIREFOX_ROOTS.map { (name, relative) -> name to home.resolve(relative) }
     }
 
-    private fun chromiumRoots(): List<ChromiumRoot> = if (DesktopPlatform.isWindows) {
-        val local = System.getenv("LOCALAPPDATA")?.let(Paths::get) ?: home.resolve("AppData/Local")
-        listOf(
-            ChromiumRoot("Chrome", local.resolve("Google/Chrome/User Data"), null),
-            ChromiumRoot("Chromium", local.resolve("Chromium/User Data"), null),
-            ChromiumRoot("Edge", local.resolve("Microsoft/Edge/User Data"), null),
-            ChromiumRoot("Brave", local.resolve("BraveSoftware/Brave-Browser/User Data"), null),
-            ChromiumRoot("Vivaldi", local.resolve("Vivaldi/User Data"), null),
-        )
-    } else {
-        LINUX_CHROMIUM_ROOTS.map { (name, spec) ->
+    private fun chromiumRoots(): List<ChromiumRoot> = when {
+        DesktopPlatform.isWindows -> {
+            val local = System.getenv("LOCALAPPDATA")?.let(Paths::get) ?: home.resolve("AppData/Local")
+            listOf(
+                ChromiumRoot("Chrome", local.resolve("Google/Chrome/User Data"), null),
+                ChromiumRoot("Chromium", local.resolve("Chromium/User Data"), null),
+                ChromiumRoot("Edge", local.resolve("Microsoft/Edge/User Data"), null),
+                ChromiumRoot("Brave", local.resolve("BraveSoftware/Brave-Browser/User Data"), null),
+                ChromiumRoot("Vivaldi", local.resolve("Vivaldi/User Data"), null),
+            )
+        }
+        DesktopPlatform.isMac -> MAC_CHROMIUM_ROOTS.map { (name, spec) ->
+            ChromiumRoot(name, home.resolve(spec.first), spec.second)
+        }
+        else -> LINUX_CHROMIUM_ROOTS.map { (name, spec) ->
             ChromiumRoot(name, home.resolve(spec.first), spec.second)
         }
     }

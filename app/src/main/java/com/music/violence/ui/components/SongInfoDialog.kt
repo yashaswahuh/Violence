@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.music.violence.R
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.glassRise
 import com.music.violence.data.SongInfo
 import com.music.violence.data.SongInfoRepository
 import com.music.violence.data.compactCount
@@ -49,82 +51,96 @@ internal fun SongInfoDialog(song: Song, onDismiss: () -> Unit) {
     val onSurface = MaterialTheme.colorScheme.onSurface
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier
-                .width(ALERT_WIDTH)
-                .clip(RoundedCornerShape(ALERT_CORNER))
-                .background(MaterialTheme.colorScheme.surface),
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 19.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = stringResource(R.string.song_info),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
-                    color = onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = song.title,
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                    color = onSurface,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (song.artist.isNotBlank()) {
+        val cardContent: @Composable () -> Unit = {
+            Column {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 19.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
-                        text = song.artist,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
-                        color = onSurface.copy(alpha = 0.6f),
+                        text = stringResource(R.string.song_info),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
+                        color = onSurface,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
+                    )
+                    Text(
+                        text = song.title,
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
+                        color = onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (song.artist.isNotBlank()) {
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
+                            color = onSurface.copy(alpha = 0.6f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-            }
 
-            AlertRule()
+                AlertRule()
+                Column(
+                    Modifier
+                        .heightIn(max = INFO_BODY_MAX_HEIGHT)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    val unavailable = stringResource(R.string.song_info_unavailable)
+                    val rows = listOf(
+                        R.string.song_info_album to (info?.album ?: song.albumName),
+                        R.string.song_info_release_date to (info?.releaseDate ?: info?.releaseYear),
+                        R.string.song_info_views to info?.views?.let(::compactCount),
+                        R.string.song_info_likes to info?.likes,
+                        R.string.song_info_comments to info?.comments,
+                    )
+                    rows.forEachIndexed { index, (label, value) ->
+                        if (index > 0) AlertRule(Modifier.padding(start = 16.dp))
+                        SongInfoRow(
+                            label = stringResource(label),
+                            value = value ?: unavailable.takeIf { info != null },
+                        )
+                    }
+                    if (info?.failed == true) {
+                        Text(
+                            text = stringResource(R.string.song_info_error),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 15.sp),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+
+                AlertRule()
+                if (info?.failed == true) {
+                    AlertAction(label = stringResource(R.string.song_info_retry), emphasised = false, onClick = { retry++ })
+                    AlertRule()
+                }
+                AlertAction(label = stringResource(R.string.done), emphasised = true, onClick = onDismiss)
+            }
+        }
+        if (enhancedGlass()) {
+            GlassSurface(
+                shape = RoundedCornerShape(ALERT_CORNER),
+                plainColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.width(ALERT_WIDTH).glassRise(),
+                content = cardContent,
+            )
+        } else {
             Column(
                 Modifier
-                    .heightIn(max = INFO_BODY_MAX_HEIGHT)
-                    .verticalScroll(rememberScrollState()),
+                    .width(ALERT_WIDTH)
+                    .clip(RoundedCornerShape(ALERT_CORNER))
+                    .background(MaterialTheme.colorScheme.surface),
             ) {
-                val unavailable = stringResource(R.string.song_info_unavailable)
-                val rows = listOf(
-                    R.string.song_info_album to (info?.album ?: song.albumName),
-                    R.string.song_info_release_date to (info?.releaseDate ?: info?.releaseYear),
-                    R.string.song_info_views to info?.views?.let(::compactCount),
-                    R.string.song_info_likes to info?.likes,
-                    R.string.song_info_comments to info?.comments,
-                )
-                rows.forEachIndexed { index, (label, value) ->
-                    if (index > 0) AlertRule(Modifier.padding(start = 16.dp))
-                    SongInfoRow(
-                        label = stringResource(label),
-                        value = value ?: unavailable.takeIf { info != null },
-                    )
-                }
-                if (info?.failed == true) {
-                    Text(
-                        text = stringResource(R.string.song_info_error),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 15.sp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                cardContent()
             }
-
-            AlertRule()
-            if (info?.failed == true) {
-                AlertAction(label = stringResource(R.string.song_info_retry), emphasised = false, onClick = { retry++ })
-                AlertRule()
-            }
-            AlertAction(label = stringResource(R.string.done), emphasised = true, onClick = onDismiss)
         }
     }
 }

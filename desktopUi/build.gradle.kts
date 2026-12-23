@@ -78,6 +78,7 @@ kotlin {
         jvmTest.dependencies {
             implementation(kotlin("test"))
             implementation("junit:junit:4.13.2")
+            implementation(compose.desktop.currentOs)
         }
     }
 }

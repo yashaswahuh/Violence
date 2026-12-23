@@ -198,4 +198,14 @@
     <string name="search_library_empty">搜索本地音乐文件夹中的歌曲。</string>
     <string name="search_library_hint">歌曲、艺人和专辑</string>
     <string name="search_library_no_results">本地音乐中没有与「%1$s」匹配的内容。</string>
+    <string name="radio">电台</string>
+    <string name="radio_mixes">为你打造的合辑</string>
+    <string name="radio_artist_stations">艺人电台</string>
+    <string name="radio_artist_label">%1$s 电台</string>
+    <string name="radio_song_stations">来自最近播放</string>
+    <string name="radio_genre_stations">流派电台</string>
+    <string name="radio_sign_in">登录 YouTube Music，获取根据你的收听记录生成的电台</string>
+    <string name="pin">固定</string>
+    <string name="unpin">取消固定</string>
+    <string name="library_no_playlists">还没有播放列表。点按顶部的 + 即可新建或导入。</string>
 </resources>

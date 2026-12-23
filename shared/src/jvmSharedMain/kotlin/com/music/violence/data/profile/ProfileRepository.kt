@@ -61,6 +61,24 @@ class ProfileRepository(
         SaveResult.Saved(next)
     }
 
+    /**
+     * Takes on an identity made elsewhere: the id that goes with an online friends key, with the
+     * profile that is to carry it. [card] must already be a valid one.
+     */
+    fun adopt(card: ProfileCard): InAppProfile = synchronized(lock) {
+        val next = InAppProfile(card.id, card.displayName, card.avatarId, card.color, _profile.value?.createdAt ?: nowMs())
+        storage.write(KEY_PROFILE, json.encodeToString(InAppProfile.serializer(), next))
+        _profile.value = next
+        if (_friends.value.any { it.id == card.id }) persistFriends(Friends.remove(_friends.value, card.id))
+        next
+    }
+
+    /** [Friends.mirror] on the stored list. */
+    fun mirrorFriends(online: List<ProfileCard>, previouslyOnline: Set<String>) = synchronized(lock) {
+        val next = Friends.mirror(_friends.value, online, previouslyOnline, _profile.value?.id, nowMs())
+        if (next != _friends.value) persistFriends(next)
+    }
+
     /** Removes the profile. The friends list is a separate thing and is kept. */
     fun deleteProfile() = synchronized(lock) {
         storage.write(KEY_PROFILE, null)

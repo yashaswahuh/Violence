@@ -1,5 +1,6 @@
 package com.music.violence.desktop
 
+import com.music.violence.data.innertube.BestPartCache
 import com.music.violence.data.model.Song
 import com.music.violence.data.settings.AutomixPerformanceMode
 import com.music.violence.data.settings.MixBlend
@@ -9,6 +10,7 @@ import com.music.violence.data.settings.TransitionWindow
 import com.music.violence.playback.crossfeed.CrossfeedEngine
 import com.music.violence.playback.crossfeed.CrossfeedPreset
 import com.music.violence.playback.EqCurve
+import com.music.violence.playback.SingModeState
 import com.music.violence.playback.autoeq.AutoEqEngine
 import com.music.violence.playback.autoeq.AutoEqProfile
 import com.music.violence.playback.TransitionFilter
@@ -18,6 +20,7 @@ import com.music.violence.playback.smart.TransitionStyle
 import com.music.violence.playback.smart.TransitionTrackInfo
 import com.music.violence.playback.smart.echoTailSeconds
 import com.music.violence.playback.smart.planTransition
+import com.music.violence.ui.violencestyle.PixelfallAudioPulse
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -26,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -451,6 +455,7 @@ class DesktopPlaybackEngine(
 
     fun pause() {
         paused = true
+        PixelfallAudioPulse.reset()
         _state.update { it.copy(isPlaying = false) }
     }
 
@@ -712,6 +717,8 @@ class DesktopPlaybackEngine(
     /** One widener per side of a mix, because widening is a property of a track. */
     private var spatial: DesktopSpatialAudio? = null
     private var spatialIncoming: DesktopSpatialAudio? = null
+    private var vocalDuck = DesktopVocalDuckProcessor()
+    private var vocalDuckIncoming = DesktopVocalDuckProcessor()
 
     /**
      * One equaliser over each side of a mix, matching Android's per-player pair.
@@ -864,6 +871,13 @@ class DesktopPlaybackEngine(
                 // Cut before the listener's stretch, so it is the deck's time, not the speaker's.
                 skippedUs = skippedFrames.coerceAtLeast(0L) * 1_000_000.0 / rate * deck,
             )
+            if (count > 0) {
+                PixelfallAudioPulse.onAudioBlock(
+                    samples = samples,
+                    sampleCount = count,
+                    sampleRate = rate,
+                )
+            }
         }
         sink.write(samples, count)
         framesWritten += count / sink.format.channels.coerceAtLeast(1)
@@ -887,8 +901,9 @@ class DesktopPlaybackEngine(
     /** Mixes the outgoing track with the one coming in, filtering each side. */
     private fun blend(track: Track, block: FloatArray, count: Int): Pair<FloatArray, Int> {
         val incoming = upcoming
-        // Widened first, whether or not a mix is running, then crossfed and equalised.
+        // Widened first, whether or not a mix is running, then vocal-ducked, crossfed and equalised.
         widen(spatial, track, block, count)
+        vocalDuck.process(block, count)
         applyCrossfeed(crossfeed, block, count)
         autoEqualise(autoEq, block, count)
         equalise(equalizer, block, count)
@@ -901,6 +916,7 @@ class DesktopPlaybackEngine(
         incomingSourceFrames += otherCount.toDouble() / sink.format.channels.coerceAtLeast(1) * incomingRate
         if (other != null) {
             widen(spatialIncoming, incoming, other, otherCount)
+            vocalDuckIncoming.process(other, otherCount)
             applyCrossfeed(crossfeedIncoming, other, otherCount)
             autoEqualise(autoEqIncoming, other, otherCount)
             equalise(equalizerIncoming, other, otherCount)
@@ -1135,6 +1151,7 @@ class DesktopPlaybackEngine(
         }
         track.finished = true
         sink.drain()
+        PixelfallAudioPulse.reset()
         current = null
         track.decoder.close()
         _state.update {
@@ -1175,6 +1192,10 @@ class DesktopPlaybackEngine(
         crossfeedIncoming = crossfeed
         crossfeed = promotedCrossfeed
         crossfeedIncoming.reset()
+        val promotedVocalDuck = vocalDuckIncoming
+        vocalDuckIncoming = vocalDuck
+        vocalDuck = promotedVocalDuck
+        vocalDuckIncoming.reset()
         val promotedAutoEq = autoEqIncoming
         autoEqIncoming = autoEq
         autoEq = promotedAutoEq
@@ -1345,6 +1366,7 @@ class DesktopPlaybackEngine(
                     fadeRemaining = 0
                     blendActive = false
                     sink.flush()
+                    PixelfallAudioPulse.reset()
                     framesWritten = sink.framesPlayed()
                     endBlend()
                 }
@@ -1438,19 +1460,8 @@ class DesktopPlaybackEngine(
         }
         sink.gain = volume
         framesWritten = sink.framesPlayed()
-        speedProcessor = DesktopAudioSpeed(sink.format.channels, sink.format.sampleRate)
-        spatial = DesktopSpatialAudio(sink.format.channels, sink.format.sampleRate)
-        spatialIncoming = DesktopSpatialAudio(sink.format.channels, sink.format.sampleRate)
-        crossfeed.configure(sink.format.channels, sink.format.sampleRate)
-        crossfeedIncoming.configure(sink.format.channels, sink.format.sampleRate)
-        autoEq.configure(sink.format.channels, sink.format.sampleRate)
-        autoEqIncoming.configure(sink.format.channels, sink.format.sampleRate)
-        equalizer.configure(sink.format.channels, sink.format.sampleRate)
-        equalizerIncoming.configure(sink.format.channels, sink.format.sampleRate)
-        silence = DesktopSilenceSkipper(sink.format.channels, sink.format.sampleRate)
-            .apply { enabled = skipSilenceEnabled }
-        outgoingFilter.configure(sink.format.channels, sink.format.sampleRate)
-        incomingFilter.configure(sink.format.channels, sink.format.sampleRate)
+        syncDeviceAudioProfile()
+        buildChain()
         resetPlayhead(track, track.startUs)
         paused = !playWhenReady
         publishTrack(track, isPlaying = playWhenReady)
@@ -1467,6 +1478,7 @@ class DesktopPlaybackEngine(
             .onSuccess {
                 sink.gain = volume
                 framesWritten = sink.framesPlayed()
+                syncDeviceAudioProfile()
                 buildChain()
                 // A reopened line counts frames from zero again, so the clock has to be rebased
                 // onto wherever the track had got to.
@@ -1481,6 +1493,8 @@ class DesktopPlaybackEngine(
         speedProcessor = DesktopAudioSpeed(sink.format.channels, sink.format.sampleRate)
         spatial = DesktopSpatialAudio(sink.format.channels, sink.format.sampleRate)
         spatialIncoming = DesktopSpatialAudio(sink.format.channels, sink.format.sampleRate)
+        vocalDuck.configure(sink.format.channels, sink.format.sampleRate)
+        vocalDuckIncoming.configure(sink.format.channels, sink.format.sampleRate)
         crossfeed.configure(sink.format.channels, sink.format.sampleRate)
         crossfeedIncoming.configure(sink.format.channels, sink.format.sampleRate)
         autoEq.configure(sink.format.channels, sink.format.sampleRate)
@@ -1527,10 +1541,13 @@ class DesktopPlaybackEngine(
         // does on Android.
         track.dropTempo()
         sink.flush()
+        PixelfallAudioPulse.reset()
         framesWritten = sink.framesPlayed()
         speedProcessor?.reset()
         spatial?.reset()
         spatialIncoming?.reset()
+        vocalDuck.reset()
+        vocalDuckIncoming.reset()
         // A seek is not a continuous signal, so the filters are cleared rather than left ringing
         // with the audio from before it — a strong band otherwise rings that state out over the
         // first moments of the new position.
@@ -1860,7 +1877,22 @@ class DesktopPlaybackEngine(
         upcoming?.decoder?.close()
         current = null
         upcoming = null
+        PixelfallAudioPulse.reset()
         sink.close()
+    }
+
+    private var lastProfiledDeviceName: String? = null
+
+    private fun syncDeviceAudioProfile() {
+        val deviceName = sink.deviceName ?: return
+        if (deviceName == lastProfiledDeviceName) return
+        lastProfiledDeviceName = deviceName
+        if (DesktopDeviceAudioProfiles.applyForDevice(deviceName)) {
+            autoEqEnabled = DesktopEqualizerSettings.autoEqEnabled.value
+            autoEqProfile = DesktopEqualizerSettings.autoEqProfile()
+            crossfeedEnabled = DesktopEqualizerSettings.crossfeedEnabled.value
+            crossfeedPreset = CrossfeedPreset.fromId(DesktopEqualizerSettings.crossfeedPreset.value)
+        }
     }
 
     // ---- output precision ------------------------------------------------
@@ -1952,6 +1984,7 @@ class DesktopPlaybackEngine(
             equalizerEnabled = equalizerEnabled,
             crossfeedEnabled = crossfeedEnabled,
             skipSilence = skipSilenceEnabled,
+            singModeEnabled = SingModeState.enabled.value,
         )
     }
 
@@ -2017,4 +2050,221 @@ class DesktopPlaybackEngine(
         private const val TEXTURE_SEND = 0.4f
         private const val TEXTURE_TAIL_SECONDS = 0.6
     }
+}
+
+internal data class DesktopBestPartPreviewState(
+    val song: Song,
+    val startMs: Long,
+    val progress: Float,
+    val loading: Boolean,
+)
+
+/**
+ * Plays a short 15-second fade-in/out audition of a song's [BestPart] without replacing
+ * the active playback queue, publishing live state for [DesktopBestPartPreviewPopup].
+ */
+internal object DesktopBestPartPreviewer {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _previewingVideoId = MutableStateFlow<String?>(null)
+    val previewingVideoId: StateFlow<String?> = _previewingVideoId.asStateFlow()
+
+    private val _state = MutableStateFlow<DesktopBestPartPreviewState?>(null)
+    val state: StateFlow<DesktopBestPartPreviewState?> = _state.asStateFlow()
+
+    private var job: Job? = null
+    @Volatile
+    private var activeLine: javax.sound.sampled.SourceDataLine? = null
+
+    fun toggle(
+        song: Song,
+        audioQuality: String = "HIGH",
+        pauseMainPlayback: () -> Unit = {},
+    ) {
+        if (_previewingVideoId.value == song.videoId) {
+            stop()
+            return
+        }
+        start(song, audioQuality, pauseMainPlayback)
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        val lineToStop = activeLine
+        activeLine = null
+        if (lineToStop != null) {
+            runCatching { lineToStop.stop() }
+            runCatching { lineToStop.flush() }
+            runCatching { lineToStop.close() }
+        }
+        _previewingVideoId.value = null
+        _state.value = null
+    }
+
+    private fun start(
+        song: Song,
+        audioQuality: String,
+        pauseMainPlayback: () -> Unit,
+    ) {
+        stop()
+        val videoId = song.videoId
+        _previewingVideoId.value = videoId
+        val durationMs = parseDurationTextMs(song.durationText)
+        val fallbackStartMs = if (durationMs in 1L..40_000L) durationMs / 3L else DEFAULT_PREVIEW_START_MS
+        _state.value = DesktopBestPartPreviewState(
+            song = song,
+            startMs = fallbackStartMs,
+            progress = 0f,
+            loading = true,
+        )
+        job = scope.launch {
+            var decoder: DesktopAudioDecoder? = null
+            var line: javax.sound.sampled.SourceDataLine? = null
+            try {
+                val resolvedPart = runCatching { BestPartCache.resolve(videoId, durationMs) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    .getOrNull()
+                ensureActive()
+                var startMs = resolvedPart?.startMs ?: fallbackStartMs
+                _state.value = DesktopBestPartPreviewState(
+                    song = song,
+                    startMs = startMs,
+                    progress = 0f,
+                    loading = true,
+                )
+
+                val localPath = DesktopDownloadManager.savedFile(song)?.toAbsolutePath()?.toString()
+                val stream = if (localPath != null) {
+                    DesktopStream(localPath)
+                } else {
+                    DesktopMusicSources.resolve(song, audioQuality).getOrThrow()
+                }
+                ensureActive()
+
+                val dec = DesktopAudioDecoder()
+                decoder = dec
+                dec.open(
+                    url = stream.url,
+                    headers = stream.headers,
+                    requested = DesktopPcmFormat(44_100, 2, bytesPerSample = 4, isFloat = true),
+                    windowed = stream.windowedReads,
+                    transport = stream.transport,
+                ).getOrThrow()
+                ensureActive()
+
+                val decodedDurationMs = (dec.durationUs ?: 0L) / 1_000L
+                if (decodedDurationMs > 0L && startMs >= decodedDurationMs - 2_000L) {
+                    startMs = (decodedDurationMs / 3L).coerceAtLeast(0L)
+                }
+                if (startMs > 0L) {
+                    dec.seek(startMs * 1_000L)
+                }
+
+                val sampleRate = dec.outputFormat.sampleRate.coerceAtLeast(8_000)
+                val channels = dec.outputFormat.channels.coerceIn(1, 2)
+                val outFormat = DesktopPcmFormat(sampleRate, channels, bytesPerSample = 2, isFloat = false)
+                val audioFormat = outFormat.toAudioFormat()
+                val info = javax.sound.sampled.DataLine.Info(javax.sound.sampled.SourceDataLine::class.java, audioFormat)
+                val mixer = DesktopAudioDevices.mixerFor(DesktopAudioDevices.selected.value)
+                val dataLine = (if (mixer == null) {
+                    javax.sound.sampled.AudioSystem.getLine(info)
+                } else {
+                    mixer.getLine(info)
+                }) as javax.sound.sampled.SourceDataLine
+                line = dataLine
+                activeLine = dataLine
+                dataLine.open(audioFormat, outFormat.byteRate / 5)
+                ensureActive()
+                pauseMainPlayback()
+                dataLine.start()
+
+                val totalFrames = (PREVIEW_TOTAL_MS * sampleRate) / 1_000L
+                val fadeInFrames = (FADE_IN_MS * sampleRate) / 1_000L
+                val fadeOutStartFrame = (totalFrames - (FADE_OUT_MS * sampleRate) / 1_000L).coerceAtLeast(0L)
+                var renderedFrames = 0L
+                var staging = ByteArray(0)
+                var lastUiFrame = -1L
+                val uiStepFrames = sampleRate / 20L
+
+                while (renderedFrames < totalFrames) {
+                    ensureActive()
+                    val block = dec.readSamples() ?: break
+                    ensureActive()
+                    val sampleCount = dec.sampleCount
+                    if (sampleCount <= 0) continue
+                    val blockFrames = sampleCount / channels
+                    val takeFrames = minOf(blockFrames.toLong(), totalFrames - renderedFrames).toInt()
+                    val takeSamples = takeFrames * channels
+                    val bytesNeeded = takeSamples * 2
+                    if (staging.size < bytesNeeded) staging = ByteArray(bytesNeeded)
+
+                    for (f in 0 until takeFrames) {
+                        val globalFrame = renderedFrames + f
+                        val gain = when {
+                            globalFrame < fadeInFrames -> globalFrame.toFloat() / fadeInFrames.coerceAtLeast(1L).toFloat()
+                            globalFrame >= fadeOutStartFrame ->
+                                (totalFrames - globalFrame).toFloat() / (totalFrames - fadeOutStartFrame).coerceAtLeast(1L).toFloat()
+                            else -> 1f
+                        }.coerceIn(0f, 1f)
+                        for (c in 0 until channels) {
+                            val idx = f * channels + c
+                            val pcm = (block[idx] * gain).coerceIn(-1f, 1f)
+                            val s16 = (pcm * 32_767f).toInt()
+                            val byteAt = idx * 2
+                            staging[byteAt] = s16.toByte()
+                            staging[byteAt + 1] = (s16 shr 8).toByte()
+                        }
+                    }
+
+                    dataLine.write(staging, 0, bytesNeeded)
+                    renderedFrames += takeFrames
+                    if (lastUiFrame < 0L || renderedFrames - lastUiFrame >= uiStepFrames) {
+                        lastUiFrame = renderedFrames
+                        val progress = (renderedFrames.toFloat() / totalFrames.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                        _state.value = DesktopBestPartPreviewState(
+                            song = song,
+                            startMs = startMs,
+                            progress = progress,
+                            loading = false,
+                        )
+                    }
+                }
+                ensureActive()
+                dataLine.drain()
+                if (_previewingVideoId.value == videoId) {
+                    _previewingVideoId.value = null
+                    _state.value = null
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                if (_previewingVideoId.value == videoId) {
+                    DesktopPlayerHost.showMessage("Couldn't load preview")
+                    _previewingVideoId.value = null
+                    _state.value = null
+                }
+            } finally {
+                if (activeLine === line) activeLine = null
+                runCatching { line?.stop() }
+                runCatching { line?.flush() }
+                runCatching { line?.close() }
+                runCatching { decoder?.close() }
+            }
+        }
+    }
+
+    private fun parseDurationTextMs(text: String?): Long {
+        if (text.isNullOrBlank()) return 0L
+        val parts = text.trim().split(':').mapNotNull { it.toLongOrNull() }
+        if (parts.isEmpty()) return 0L
+        var seconds = 0L
+        for (p in parts) seconds = seconds * 60L + p
+        return seconds * 1_000L
+    }
+
+    private const val DEFAULT_PREVIEW_START_MS = 35_000L
+    private const val FADE_IN_MS = 1_500L
+    private const val FADE_OUT_MS = 2_000L
+    private const val PREVIEW_TOTAL_MS = 15_000L
 }

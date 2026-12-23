@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.music.violence.ui.eglass.GlassSwitch
+import com.music.violence.ui.eglass.enhancedGlass
 import com.music.violence.ui.haptics.Haptic
 import com.music.violence.ui.violencestyle.violenceSwitchTrack
 import com.music.violence.ui.haptics.rememberHaptics
@@ -99,6 +101,11 @@ fun IosSwitch(
     LaunchedEffect(checked) {
         if (settled) haptics.play(if (checked) Haptic.ToggleOn else Haptic.ToggleOff)
         settled = true
+    }
+
+    if (enhancedGlass()) {
+        GlassSwitch(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled)
+        return
     }
 
     Box(

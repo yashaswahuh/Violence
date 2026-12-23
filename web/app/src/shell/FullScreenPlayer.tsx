@@ -1,4 +1,4 @@
-import { Maximize, Minimize, X } from 'lucide-react';
+import { Maximize, Minimize, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -46,7 +46,7 @@ function useBrowserFullScreen(): boolean {
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
 function Scrubber() {
-  const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber();
+  const { bar, elapsed, remaining, mixLabel, dragging, handlers, bestPart } = useScrubber();
   return (
     <div className="group/scrub mt-3.5" data-dragging={dragging || undefined}>
       {/* A taller hit area than the line it carries. */}
@@ -56,17 +56,37 @@ function Scrubber() {
           aria-hidden="true"
         >
           <MixWindowHighlight />
+          {bestPart.bestPart && (
+            <div
+              className="pointer-events-none absolute inset-y-0 rounded-full bg-key opacity-75"
+              style={{
+                left: `${bestPart.startFrac * 100}%`,
+                width: `${Math.max(1.5, (bestPart.endFrac - bestPart.startFrac) * 100)}%`,
+              }}
+            />
+          )}
           <div
             ref={bar}
             className="relative size-full origin-left scale-x-(--progress) bg-secondary transition-[background-color] duration-120 ease-in [--progress:0] group-hover/hit:bg-primary group-data-dragging/scrub:bg-primary"
           />
         </div>
       </div>
-      <div className="relative mt-0.5 flex justify-between type-[500_11px/14px] tabular-nums text-tertiary">
+      <div className="relative mt-0.5 flex items-center justify-between type-[500_11px/14px] tabular-nums text-tertiary">
         <span ref={elapsed} />
         <span ref={mixLabel} className="pointer-events-none absolute inset-x-0 text-center text-secondary opacity-0" aria-hidden="true">
           Mixing
         </span>
+        {bestPart.bestPart && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-pill bg-quinary px-2 py-0.5 text-[10px] font-semibold text-secondary transition-colors hover:bg-quaternary hover:text-primary"
+            onClick={bestPart.jumpToBestPart}
+            title="Jump to Best Part"
+          >
+            <Sparkles size={10} />
+            Best Part
+          </button>
+        )}
         <span ref={remaining} />
       </div>
     </div>

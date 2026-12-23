@@ -221,7 +221,7 @@ fun TvNowPlayingScreen(
                 }
             },
     ) {
-        TvPlayerBackground(artworkUrl = song.thumbnailUrl, style = playerStyle)
+        TvPlayerBackground(artworkUrl = song.thumbnailUrl, style = playerStyle, isPlaying = isPlaying)
 
         // The stage: takes the remote while the transport is down. Select or a
         // vertical press brings the transport up; left and right change track.

@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import com.music.violence.data.TrackLog
 import com.music.violence.data.model.Song
 import com.music.violence.playback.AudioCache
+import com.music.violence.playback.audio.NativeAudioDsp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -304,6 +305,9 @@ object VersionAudioAligner {
         hopMs: Double = HOP_MS,
         winMs: Double = WIN_MS,
     ): FloatArray {
+        if (NativeAudioDsp.available) {
+            return NativeAudioDsp.alignerEnergyEnvelope(samples, sampleRate, hopMs, winMs)
+        }
         val hopSamples = max(1, (sampleRate * (hopMs / 1000.0)).toInt())
         val winSamples = max(hopSamples, (sampleRate * (winMs / 1000.0)).toInt())
         val numFrames = max(0, (samples.size - winSamples) / hopSamples)
@@ -351,6 +355,13 @@ object VersionAudioAligner {
         maxLagSec: Double = MAX_LAG_SECONDS,
     ): Correlation {
         if (sourceEnv.isEmpty() || targetEnv.isEmpty()) return Correlation(0, 0.0, 0, 0)
+
+        if (NativeAudioDsp.available) {
+            val res = NativeAudioDsp.alignerCrossCorrelate(sourceEnv, targetEnv, hopMs, maxLagSec)
+            if (res.size >= 4) {
+                return Correlation(res[0].toInt(), res[1], res[2].toInt(), res[3].toInt())
+            }
+        }
 
         val maxLagFrames = (maxLagSec * 1000.0 / hopMs).toInt()
         val minOverlapFrames = (3.0 * 1000.0 / hopMs).toInt() // At least 3 seconds overlap

@@ -116,5 +116,36 @@ class DesktopUpdateCheckerTest {
         assertNull(DesktopUpdateChecker.parseUpdate("{}", infoUrl))
         assertNull(DesktopUpdateChecker.parseUpdate("""{"someKey": "value"}""", infoUrl))
     }
+
+    @Test
+    fun parseGithubReleasesPicksPlatformAssetAndSkipsDrafts() {
+        val body = """
+            [
+              {"draft": true, "tag_name": "v9.9.9", "html_url": "https://github.com/yashaswahuh/Violence/releases/tag/v9.9.9", "assets": []},
+              {
+                "draft": false,
+                "tag_name": "v0.9.10",
+                "body": "Desktop release notes",
+                "html_url": "https://github.com/yashaswahuh/Violence/releases/tag/v0.9.10",
+                "assets": [
+                  {"name": "Violence-0.9.10-setup.exe", "browser_download_url": "https://github.com/yashaswahuh/Violence/releases/download/v0.9.10/Violence-0.9.10-setup.exe", "digest": "sha256:$sha"},
+                  {"name": "Violence-0.9.10-x86_64.AppImage", "browser_download_url": "https://github.com/yashaswahuh/Violence/releases/download/v0.9.10/Violence-0.9.10-x86_64.AppImage"},
+                  {"name": "Violence-0.9.10-arm64.dmg", "browser_download_url": "https://github.com/yashaswahuh/Violence/releases/download/v0.9.10/Violence-0.9.10-arm64.dmg"}
+                ]
+              }
+            ]
+        """.trimIndent()
+        val win = DesktopUpdateChecker.parseGithubReleases(body, os = "windows")
+        assertNotNull(win)
+        assertEquals("0.9.10", win.versionName)
+        assertEquals("https://github.com/yashaswahuh/Violence/releases/download/v0.9.10/Violence-0.9.10-setup.exe", win.downloadUrl)
+        assertEquals(sha, win.sha256)
+
+        val linux = DesktopUpdateChecker.parseGithubReleases(body, os = "linux")
+        assertEquals("https://github.com/yashaswahuh/Violence/releases/download/v0.9.10/Violence-0.9.10-x86_64.AppImage", linux?.downloadUrl)
+
+        val macArm = DesktopUpdateChecker.parseGithubReleases(body, os = "macos-arm64")
+        assertEquals("https://github.com/yashaswahuh/Violence/releases/download/v0.9.10/Violence-0.9.10-arm64.dmg", macArm?.downloadUrl)
+    }
 }
 

@@ -71,7 +71,10 @@ internal class DesktopTrackAnalyzer(
 
     /** A stored analysis, promoted into memory on first ask. */
     private fun restored(trackId: String): TrackAnalysis? =
-        store.load(trackId)?.also { results[trackId] = it }
+        store.load(trackId)?.also {
+            if (results.size >= MAX_IN_MEMORY_ANALYSES) results.clear()
+            results[trackId] = it
+        }
 
     fun isAnalysed(trackId: String): Boolean =
         results.containsKey(trackId) || restored(trackId) != null
@@ -282,6 +285,9 @@ internal class DesktopTrackAnalyzer(
 
         /** Stack for the analysis thread. */
         const val ANALYSIS_STACK_BYTES = 4L * 1024 * 1024
+
+        /** Bounds the in-memory analysis cache; disk store holds older entries. */
+        const val MAX_IN_MEMORY_ANALYSES = 128
     }
 }
 

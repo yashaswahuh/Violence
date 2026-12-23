@@ -234,7 +234,7 @@ object AppSettings {
     val wifiOnlyDownloads = MutableStateFlow(true)
 
     /**
-     * Keep ordinary downloads in Music/BitChord where other music apps can see
+     * Keep ordinary downloads in Music/Violence where other music apps can see
      * them. Off (the default) keeps downloads in this app's private storage.
      * HLS downloads always stay private because they are a playlist package,
      * not one portable audio file.
@@ -478,6 +478,21 @@ object AppSettings {
 
     /** Hides the "Playing from" / "Played by" caption at the top of the main player. */
     val hideSongStatus = MutableStateFlow(false)
+
+    /** Experimental: leaves out the drag bar drawn at the top of the main player. */
+    val hidePlayerHandle = MutableStateFlow(false)
+
+    /** Experimental: interactive holographic trading card shown above song share options. */
+    val holoShareCardEnabled = MutableStateFlow(true)
+    val holoCardFoilStyle = MutableStateFlow(HoloFoilStyle.PRISM)
+    val holoCardGyroTilt = MutableStateFlow(true)
+    val holoCardShowPlays = MutableStateFlow(true)
+    val holoCardShowRank = MutableStateFlow(true)
+    val holoCardShowMeta = MutableStateFlow(true)
+    val holoCardShowLiked = MutableStateFlow(true)
+
+    /** Experimental: bitmask of enabled React Bits UI effects (see UiEffectsConfig). */
+    val uiEffectsMask = MutableStateFlow(com.music.violence.ui.effects.UiEffectsConfig.DEFAULT_MASK)
 
     val showQueueHistory = MutableStateFlow(false)
 
@@ -723,6 +738,24 @@ object AppSettings {
     /** How many playlists [pinnedPlaylists] can hold at once. */
     const val MAX_PINNED_PLAYLISTS = 5
 
+    /** The Library's pinned artists, in pin order: [pinnedPlaylists]'s rules, for the Artists shelf. */
+    val pinnedArtists = MutableStateFlow<List<String>>(emptyList())
+
+    /** How many artists [pinnedArtists] can hold at once. */
+    const val MAX_PINNED_ARTISTS = 5
+
+    /** Enhanced Liquid Glass (experimental): every control drawn as the glass of Liquid Glass UI. Off by default. */
+    val enhancedLiquidGlass = MutableStateFlow(false)
+
+    /** The redesigned Library page. Always enabled by default. */
+    val newLibrary = MutableStateFlow(true)
+
+    /** Whether the redesigned Library draws the account's Subscriptions shelf. Off until asked for. */
+    val showLibrarySubscriptions = MutableStateFlow(false)
+
+    /** Whether on-device Smart Playlists (On Repeat, Forgotten Favorites, Deep Cuts) appear in Library. */
+    val showSmartPlaylists = MutableStateFlow(true)
+
     // ── Scrobbling ──────────────────────────────────────────────────────
 
     /** One release gate shared by the settings UI and the playback service. */
@@ -916,6 +949,7 @@ object AppSettings {
             likedTitle = context.getString(com.music.violence.R.string.auto_liked),
         )
         readAll()
+        DeviceAudioProfiles.init(context)
         watchConnection(context)
     }
 
@@ -1018,6 +1052,18 @@ object AppSettings {
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
+        hidePlayerHandle.value = prefs.getBoolean(KEY_HIDE_PLAYER_HANDLE, false)
+        holoShareCardEnabled.value = prefs.getBoolean(KEY_HOLO_SHARE_CARD_ENABLED, true)
+        holoCardFoilStyle.value = HoloFoilStyle.fromKey(prefs.getString(KEY_HOLO_CARD_FOIL_STYLE, null))
+        holoCardGyroTilt.value = prefs.getBoolean(KEY_HOLO_CARD_GYRO_TILT, true)
+        holoCardShowPlays.value = prefs.getBoolean(KEY_HOLO_CARD_SHOW_PLAYS, true)
+        holoCardShowRank.value = prefs.getBoolean(KEY_HOLO_CARD_SHOW_RANK, true)
+        holoCardShowMeta.value = prefs.getBoolean(KEY_HOLO_CARD_SHOW_META, true)
+        holoCardShowLiked.value = prefs.getBoolean(KEY_HOLO_CARD_SHOW_LIKED, true)
+        // Noise and Gooey Nav were retired: any bit a saved mask still has for them is dropped.
+        uiEffectsMask.value = com.music.violence.ui.effects.UiEffectsConfig.sanitized(
+            prefs.getInt(KEY_UI_EFFECTS_MASK, com.music.violence.ui.effects.UiEffectsConfig.DEFAULT_MASK),
+        )
         showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
         swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
         dontRepeatSuggestions.value = prefs.getBoolean(KEY_DONT_REPEAT_SUGGESTIONS, false)
@@ -1103,7 +1149,12 @@ object AppSettings {
             webdavUsername.value,
             webdavPassword.value,
         )
-        pinnedPlaylists.value = readPinnedPlaylists()
+        pinnedPlaylists.value = readPins(KEY_PINNED_PLAYLISTS)
+        pinnedArtists.value = readPins(KEY_PINNED_ARTISTS)
+        showLibrarySubscriptions.value = prefs.getBoolean(KEY_SHOW_LIBRARY_SUBSCRIPTIONS, false)
+        showSmartPlaylists.value = prefs.getBoolean(KEY_SHOW_SMART_PLAYLISTS, true)
+        newLibrary.value = true
+        enhancedLiquidGlass.value = prefs.getBoolean(KEY_ENHANCED_LIQUID_GLASS, false)
         discordToken.value = authStore.discordToken.orEmpty()
         discordUsername.value = prefs.getString(KEY_DISCORD_USERNAME, "").orEmpty()
         discordName.value = prefs.getString(KEY_DISCORD_NAME, "").orEmpty()
@@ -1445,6 +1496,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, true).apply()
     }
 
+    fun resetOnboarding() {
+        onboardingComplete.value = false
+        prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, false).apply()
+    }
+
     fun setStopOnTaskRemoved(value: Boolean) {
         stopOnTaskRemoved.value = value
         prefs.edit().putBoolean(KEY_STOP_ON_TASK_REMOVED, value).apply()
@@ -1463,6 +1519,52 @@ object AppSettings {
     fun setHideSongStatus(value: Boolean) {
         hideSongStatus.value = value
         prefs.edit().putBoolean(KEY_HIDE_SONG_STATUS, value).apply()
+    }
+
+    fun setHidePlayerHandle(value: Boolean) {
+        hidePlayerHandle.value = value
+        prefs.edit().putBoolean(KEY_HIDE_PLAYER_HANDLE, value).apply()
+    }
+
+    fun setHoloShareCardEnabled(value: Boolean) {
+        holoShareCardEnabled.value = value
+        prefs.edit().putBoolean(KEY_HOLO_SHARE_CARD_ENABLED, value).apply()
+    }
+
+    fun setHoloCardFoilStyle(value: HoloFoilStyle) {
+        holoCardFoilStyle.value = value
+        prefs.edit().putString(KEY_HOLO_CARD_FOIL_STYLE, value.key).apply()
+    }
+
+    fun setHoloCardGyroTilt(value: Boolean) {
+        holoCardGyroTilt.value = value
+        prefs.edit().putBoolean(KEY_HOLO_CARD_GYRO_TILT, value).apply()
+    }
+
+    fun setHoloCardShowPlays(value: Boolean) {
+        holoCardShowPlays.value = value
+        prefs.edit().putBoolean(KEY_HOLO_CARD_SHOW_PLAYS, value).apply()
+    }
+
+    fun setHoloCardShowRank(value: Boolean) {
+        holoCardShowRank.value = value
+        prefs.edit().putBoolean(KEY_HOLO_CARD_SHOW_RANK, value).apply()
+    }
+
+    fun setHoloCardShowMeta(value: Boolean) {
+        holoCardShowMeta.value = value
+        prefs.edit().putBoolean(KEY_HOLO_CARD_SHOW_META, value).apply()
+    }
+
+    fun setHoloCardShowLiked(value: Boolean) {
+        holoCardShowLiked.value = value
+        prefs.edit().putBoolean(KEY_HOLO_CARD_SHOW_LIKED, value).apply()
+    }
+
+    fun setUiEffectBit(bit: Int, enabled: Boolean) {
+        val next = if (enabled) uiEffectsMask.value or bit else uiEffectsMask.value and bit.inv()
+        uiEffectsMask.value = next
+        prefs.edit().putInt(KEY_UI_EFFECTS_MASK, next).apply()
     }
 
     fun setShowQueueHistory(value: Boolean) {
@@ -1495,7 +1597,12 @@ object AppSettings {
 
     fun setLiquidGlass(value: Boolean) {
         liquidGlass.value = value
-        prefs.edit().putBoolean(KEY_LIQUID_GLASS, value).apply()
+        val editor = prefs.edit().putBoolean(KEY_LIQUID_GLASS, value)
+        if (!value) {
+            enhancedLiquidGlass.value = false
+            editor.putBoolean(KEY_ENHANCED_LIQUID_GLASS, false)
+        }
+        editor.apply()
     }
 
     fun setProgressiveBlur(value: Boolean) {
@@ -2100,16 +2207,43 @@ object AppSettings {
      * disappears from the row without them ever having touched it, the moment
      * they pin a sixth. Unpinning always succeeds.
      */
-    fun togglePinnedPlaylist(browseId: String): Boolean {
-        val current = pinnedPlaylists.value
+    fun togglePinnedPlaylist(browseId: String): Boolean =
+        togglePin(pinnedPlaylists, KEY_PINNED_PLAYLISTS, MAX_PINNED_PLAYLISTS, browseId)
+
+    /** [togglePinnedPlaylist] for an artist, capped at [MAX_PINNED_ARTISTS]. */
+    fun togglePinnedArtist(browseId: String): Boolean =
+        togglePin(pinnedArtists, KEY_PINNED_ARTISTS, MAX_PINNED_ARTISTS, browseId)
+
+    private fun togglePin(pins: MutableStateFlow<List<String>>, key: String, cap: Int, browseId: String): Boolean {
+        val current = pins.value
         val updated = when {
             browseId in current -> current - browseId
-            current.size >= MAX_PINNED_PLAYLISTS -> return false
+            current.size >= cap -> return false
             else -> current + browseId
         }
-        pinnedPlaylists.value = updated
-        prefs.edit().putString(KEY_PINNED_PLAYLISTS, updated.joinToString(",")).apply()
+        pins.value = updated
+        prefs.edit().putString(key, updated.joinToString(",")).apply()
         return browseId in updated
+    }
+
+    fun setEnhancedLiquidGlass(value: Boolean) {
+        enhancedLiquidGlass.value = value
+        prefs.edit().putBoolean(KEY_ENHANCED_LIQUID_GLASS, value).apply()
+    }
+
+    fun setNewLibrary(value: Boolean) {
+        newLibrary.value = value
+        prefs.edit().putBoolean(KEY_NEW_LIBRARY, value).apply()
+    }
+
+    fun setShowLibrarySubscriptions(value: Boolean) {
+        showLibrarySubscriptions.value = value
+        prefs.edit().putBoolean(KEY_SHOW_LIBRARY_SUBSCRIPTIONS, value).apply()
+    }
+
+    fun setShowSmartPlaylists(value: Boolean) {
+        showSmartPlaylists.value = value
+        prefs.edit().putBoolean(KEY_SHOW_SMART_PLAYLISTS, value).apply()
     }
 
     private fun readDetailSongSorts(): Map<String, SongSort> =
@@ -2123,8 +2257,8 @@ object AppSettings {
             ?.toMap()
             ?: emptyMap()
 
-    private fun readPinnedPlaylists(): List<String> {
-        val stored = prefs.getString(KEY_PINNED_PLAYLISTS, null) ?: return emptyList()
+    private fun readPins(key: String): List<String> {
+        val stored = prefs.getString(key, null) ?: return emptyList()
         return stored.split(",").filter { it.isNotBlank() }
     }
 
@@ -2301,6 +2435,15 @@ object AppSettings {
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"
+    private const val KEY_HIDE_PLAYER_HANDLE = "hide_player_handle"
+    private const val KEY_HOLO_SHARE_CARD_ENABLED = "holo_share_card_enabled"
+    private const val KEY_HOLO_CARD_FOIL_STYLE = "holo_card_foil_style"
+    private const val KEY_HOLO_CARD_GYRO_TILT = "holo_card_gyro_tilt"
+    private const val KEY_HOLO_CARD_SHOW_PLAYS = "holo_card_show_plays"
+    private const val KEY_HOLO_CARD_SHOW_RANK = "holo_card_show_rank"
+    private const val KEY_HOLO_CARD_SHOW_META = "holo_card_show_meta"
+    private const val KEY_HOLO_CARD_SHOW_LIKED = "holo_card_show_liked"
+    private const val KEY_UI_EFFECTS_MASK = "ui_effects_mask"
     private const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"
     private const val KEY_SWIPE_TO_PLAY_NEXT = "swipe_to_play_next"
     private const val KEY_DONT_REPEAT_SUGGESTIONS = "dont_repeat_suggestions"
@@ -2343,6 +2486,11 @@ object AppSettings {
     private const val KEY_SMB_BASE_PATH = "smb_base_path"
     private const val KEY_SMB_USERNAME = "smb_username"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
+    private const val KEY_PINNED_ARTISTS = "pinned_artists"
+    private const val KEY_SHOW_LIBRARY_SUBSCRIPTIONS = "show_library_subscriptions"
+    private const val KEY_NEW_LIBRARY = "new_library"
+    private const val KEY_SHOW_SMART_PLAYLISTS = "show_smart_playlists"
+    private const val KEY_ENHANCED_LIQUID_GLASS = "enhanced_liquid_glass"
 
     private const val KEY_LASTFM_ENABLED = "lastfm_enabled"
     private const val KEY_LASTFM_USERNAME = "lastfm_username"
@@ -2377,6 +2525,20 @@ object AppSettings {
     private const val KEY_DISCORD_BUTTON_2_VISIBLE = "discord_button_2_visible"
     private const val KEY_DISCORD_INFO_DISMISSED = "discord_info_dismissed"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
+}
+
+/** Holographic foil pattern used by the interactive song share card. */
+enum class HoloFoilStyle(val key: String) {
+    PRISM("prism"),
+    SHARDS("shards"),
+    GOLD("gold"),
+    GLITTER("glitter"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): HoloFoilStyle =
+            entries.firstOrNull { it.key == key } ?: PRISM
+    }
 }
 
 

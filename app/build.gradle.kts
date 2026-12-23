@@ -100,6 +100,13 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // Keep only locales translated by :app / :sharedUi, stripping ~70 unused library locales from resources.arsc.
+        resourceConfigurations += listOf(
+            "en", "de", "es", "fr", "he", "iw", "hi", "id", "in", "it", "ja",
+            "ko", "pl", "pt", "ru", "th", "tr", "vi", "zh", "zh-rCN", "zh-rHK",
+            "zh-rTW", "b+zh+Hant",
+        )
+
         // Last.fm credentials are supplied locally and never committed.
         buildConfigField("String", "LASTFM_API_KEY", "\"${lastfmApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "LASTFM_SECRET", "\"${lastfmSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
@@ -132,6 +139,10 @@ android {
     // two cannot drift. See wearos/protocol/.../WearProtocol.kt.
     sourceSets {
         getByName("main") { java.srcDir("../wearos/protocol") }
+    }
+
+    androidResources {
+        noCompress += "mp4"
     }
 
     externalNativeBuild {
@@ -229,9 +240,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        jniLibs {
+            // Compress native .so libraries inside the APK (~21 MB smaller per ABI,
+            // ~42 MB smaller on the universal APK) with zero runtime or binary changes.
+            useLegacyPackaging = true
+        }
         resources {
-            // SMBJ's BouncyCastle and jspecify both ship this descriptor.
-            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            // SMBJ's BouncyCastle and jspecify ship OSGi manifests, and unused post-quantum
+            // Picnic lookup tables + build/debug metadata add >1.2 MB without runtime use.
+            excludes += setOf(
+                "META-INF/versions/*/OSGI-INF/MANIFEST.MF",
+                "META-INF/*.version",
+                "META-INF/INDEX.LIST",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "org/bouncycastle/pqc/legacy/picnic/*.properties",
+                "play-services-*.properties",
+                "firebase-*.properties",
+                "transport-*.properties",
+            )
             // The three BouncyCastle jars (bcprov, bcutil, bcpkix) ship one licence between them.
             pickFirsts += setOf("META-INF/LICENSE.md", "META-INF/LICENSE.txt", "META-INF/NOTICE.md")
         }
@@ -336,6 +363,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // Lets sideloaded installs apply bundled Compose/AndroidX baseline profiles (AOT instead of interpreted).
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // ---- Media playback: Media3 / ExoPlayer ----
@@ -597,3 +626,66 @@ if (providers.gradleProperty("violence.bundleWear").orNull != "false" && findPro
         variant.sources.assets?.addGeneratedSourceDirectory(bundle, BundleWearApk::outputDir)
     }
 }
+
+/*
+ * Compiles native/rust/violence_rust into app/src/main/jniLibs/<abi>/libviolence_rust.so
+ * for the three ABIs this app ships. Cached by Gradle inputs/outputs so unchanged builds
+ * skip it immediately; falls back to existing prebuilt .so files if cargo is absent.
+ */
+val buildRustAndroid = tasks.register("buildRustAndroid") {
+    group = "build"
+    description = "Builds the Rust native audio DSP library for Android ABIs."
+    val crateDir = rootProject.file("native/rust/violence_rust")
+    val jniLibsDir = file("src/main/jniLibs")
+    val ndkDirProvider = androidComponents.sdkComponents.ndkDirectory
+    inputs.file(crateDir.resolve("Cargo.toml"))
+    inputs.dir(crateDir.resolve("src"))
+    val abis = listOf(
+        Triple("aarch64-linux-android", "arm64-v8a", "aarch64-linux-android26-clang"),
+        Triple("armv7-linux-androideabi", "armeabi-v7a", "armv7a-linux-androideabi26-clang"),
+        Triple("x86_64-linux-android", "x86_64", "x86_64-linux-android26-clang"),
+    )
+    abis.forEach { (_, abi, _) ->
+        outputs.file(jniLibsDir.resolve("$abi/libviolence_rust.so"))
+    }
+    doLast {
+        val isWindows = System.getProperty("os.name").lowercase().contains("win")
+        val isMac = System.getProperty("os.name").lowercase().contains("mac")
+        val cargoBin = if (isWindows) "cargo.exe" else "cargo"
+        val hasCargo = runCatching {
+            ProcessBuilder(cargoBin, "--version").start().waitFor() == 0
+        }.getOrDefault(false)
+        if (!hasCargo) {
+            val missing = abis.filter { (_, abi, _) -> !jniLibsDir.resolve("$abi/libviolence_rust.so").isFile }
+            if (missing.isEmpty()) {
+                logger.lifecycle("buildRustAndroid: cargo not found; keeping existing prebuilt libviolence_rust.so")
+                return@doLast
+            }
+            throw GradleException("cargo not found and prebuilt libviolence_rust.so missing for: ${missing.map { it.second }}")
+        }
+        val ndkDir = ndkDirProvider.get().asFile
+        val hostTag = when {
+            isWindows -> "windows-x86_64"
+            isMac -> "darwin-x86_64"
+            else -> "linux-x86_64"
+        }
+        val llvmBin = ndkDir.resolve("toolchains/llvm/prebuilt/$hostTag/bin")
+        val ext = if (isWindows) ".cmd" else ""
+        abis.forEach { (rustTarget, abi, clangPrefix) ->
+            val envTarget = rustTarget.uppercase().replace('-', '_')
+            val linker = llvmBin.resolve("$clangPrefix$ext").absolutePath
+            val pb = ProcessBuilder(cargoBin, "build", "--release", "--target", rustTarget)
+                .directory(crateDir)
+                .inheritIO()
+            pb.environment()["CARGO_TARGET_${envTarget}_LINKER"] = linker
+            pb.environment()["CARGO_TARGET_${envTarget}_RUSTFLAGS"] = "-C link-arg=-Wl,-z,max-page-size=16384"
+            val exit = pb.start().waitFor()
+            if (exit != 0) throw GradleException("cargo build failed for $rustTarget (exit $exit)")
+            val built = crateDir.resolve("target/$rustTarget/release/libviolence_rust.so")
+            val dest = jniLibsDir.resolve("$abi/libviolence_rust.so")
+            dest.parentFile.mkdirs()
+            built.copyTo(dest, overwrite = true)
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(buildRustAndroid) }

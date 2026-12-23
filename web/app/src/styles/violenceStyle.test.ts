@@ -17,6 +17,8 @@ describe('ViolenceStyle Core Math and Tokens', () => {
     expect(DEFAULT_STYLE_STATE.accentSource).toBe('FROM_SONG');
     expect(DEFAULT_STYLE_STATE.customColor).toBe('#3F7BFF');
     expect(DEFAULT_STYLE_STATE.headingFont).toBe('BODONI_MODA');
+    expect(DEFAULT_STYLE_STATE.pixelfall).toBe(true);
+    expect(DEFAULT_STYLE_STATE.pixelfallTrueColors).toBe(true);
   });
 
   it('intensity peaks match specification', () => {
@@ -41,14 +43,24 @@ describe('ViolenceStyle Core Math and Tokens', () => {
     expect(AccentMath.isNeutral([63, 123, 255])).toBe(false);
   });
 
-  it('clamps chromatic colors within saturation and lightness bounds', () => {
+  it('clamps chromatic colors within OKLCH chroma and lightness bounds', () => {
     const pureBlue: RGB = [0, 0, 255];
     const clamped = AccentMath.clampAccent(pureBlue);
-    const hsl = AccentMath.toHsl(clamped);
-    expect(hsl.s).toBeGreaterThanOrEqual(0.54);
-    expect(hsl.s).toBeLessThanOrEqual(0.91);
-    expect(hsl.l).toBeGreaterThanOrEqual(0.44);
-    expect(hsl.l).toBeLessThanOrEqual(0.66);
+    const ok = AccentMath.toOklch(clamped);
+    expect(ok.c).toBeGreaterThanOrEqual(AccentMath.MIN_OKLCH_CHROMA - 0.02);
+    expect(ok.c).toBeLessThanOrEqual(AccentMath.MAX_OKLCH_CHROMA + 0.01);
+    expect(ok.l).toBeGreaterThanOrEqual(AccentMath.MIN_OKLCH_LIGHTNESS - 0.02);
+    expect(ok.l).toBeLessThanOrEqual(AccentMath.MAX_OKLCH_LIGHTNESS + 0.02);
+
+    // Warm yellow stays bright instead of muddy olive
+    const warmYellow = AccentMath.clampAccent(AccentMath.hexToRgb('#D4A017'));
+    expect(AccentMath.toOklch(warmYellow).l).toBeGreaterThanOrEqual(0.68);
+  });
+
+  it('rejects dull and near-white pastels via OKLCH chroma', () => {
+    expect(AccentMath.isDull([60, 60, 60])).toBe(true);
+    expect(AccentMath.isNeutral([245, 232, 232])).toBe(true);
+    expect(AccentMath.isDull([63, 123, 255])).toBe(false);
   });
 
   it('lifts text colors to reach WCAG AA contrast (4.5:1)', () => {

@@ -89,4 +89,19 @@ class AppUpdateCheckerTest {
     fun checkIntervalIsOneDay() {
         assertTrue(AppUpdateChecker.CHECK_INTERVAL_MS == 24L * 60 * 60 * 1000)
     }
+
+    @Test
+    fun picksShortAbiAliasesLikeV8aAndV7a() {
+        val body = """{"versionCode":39,"versionName":"v0.9.9","apks":{
+            "phone-v8a":{"url":"violence-v0.9.9-android-arm64-v8a.apk"},
+            "phone-v7a":{"url":"violence-v0.9.9-android-armeabi-v7a.apk"}}}"""
+        assertEquals(
+            "https://example.org/Violence/updates/violence-v0.9.9-android-arm64-v8a.apk",
+            AppUpdateChecker.parseUpdate(body, infoUrl, "phone", listOf("arm64-v8a", "armeabi-v7a"))!!.apkUrl,
+        )
+        assertEquals(
+            "https://example.org/Violence/updates/violence-v0.9.9-android-armeabi-v7a.apk",
+            AppUpdateChecker.parseUpdate(body, infoUrl, "phone", listOf("armeabi-v7a"))!!.apkUrl,
+        )
+    }
 }

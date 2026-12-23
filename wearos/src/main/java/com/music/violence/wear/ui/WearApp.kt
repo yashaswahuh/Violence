@@ -42,11 +42,13 @@ import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.music.violence.wear.R
 import com.music.violence.wear.data.Link
 import com.music.violence.wear.data.PhoneLink
+import com.music.violence.wear.data.WearSettings
 
 private const val PLAYER = "player"
 private const val QUEUE = "queue"
 private const val MORE = "more"
 private const val OUTPUT = "output"
+private const val EXPERIMENTAL = "experimental"
 
 /** Player at the root; Up Next and More swipe away back to it, as every watch app does. */
 @Composable
@@ -88,11 +90,15 @@ fun WearApp(link: PhoneLink) {
                     link = link,
                     onOpenQueue = { nav.navigate(QUEUE) },
                     onOpenOutput = { nav.navigate(OUTPUT) },
+                    onOpenExperimental = { nav.navigate(EXPERIMENTAL) },
                 )
             }
             composable(OUTPUT) {
                 // Straight back to the player once a choice is made.
                 OutputScreen(link = link, onDone = { nav.popBackStack(PLAYER, inclusive = false) })
+            }
+            composable(EXPERIMENTAL) {
+                ExperimentalScreen()
             }
         }
         }
@@ -171,8 +177,21 @@ private fun NothingPlaying(onResume: () -> Unit) {
  */
 @Composable
 private fun Message(title: String, body: String, action: String, onAction: () -> Unit, mesh: Boolean) {
+    val pixelfall by WearSettings.pixelfallEnabled.collectAsStateWithLifecycle()
+    val trueColors by WearSettings.pixelfallTrueColors.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (mesh) MeshBackground(emptyList())
+        if (mesh) {
+            if (pixelfall) {
+                PixelfallWatchBackdrop(
+                    colors = emptyList(),
+                    artworkBlur = null,
+                    playing = false,
+                    trueColors = trueColors,
+                )
+            } else {
+                MeshBackground(emptyList())
+            }
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

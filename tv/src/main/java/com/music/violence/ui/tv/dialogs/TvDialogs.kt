@@ -1214,12 +1214,12 @@ fun TvAboutDialog(onDismiss: () -> Unit) {
         TvAppMark(size = 77.dp, modifier = Modifier.padding(bottom = 21.dp))
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             TvListRow(title = "yashaswahuh", value = "Fork Maintainer", enabled = false, onClick = {})
-            TvListRow(title = "Kushagra Singh", value = "Original Creator", enabled = false, onClick = {})
+            TvListRow(title = "BitChord", value = "Original Project", enabled = false, onClick = {})
             TvListRow(title = "Nithyanantha", value = "Original TV Contributor", enabled = false, onClick = {})
         }
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            text = "Violence Music is a fork of BitChord (https://github.com/kushagrasinghx/BitChord), created by Kushagra Singh.\nBuilt on BitChord's open-source foundation and licensed under GPL-3.0. Modified from October 30, 2026.\nNot endorsed by YouTube, Google, Spotify, Last.fm, or Apple.",
+            text = "Violence Music is a fork of BitChord.\nBuilt on BitChord's open-source foundation and licensed under GPL-3.0. Modified from October 30, 2026.\nNot endorsed by YouTube, Google, Spotify, Last.fm, or Apple.",
             style = TvType.Caption,
             color = TvGlass.TextTertiary,
             textAlign = TextAlign.Center,

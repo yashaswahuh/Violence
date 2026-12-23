@@ -19,5 +19,8 @@
     <exclude domain="sharedpref" path="bitchord_party_queue_stash.xml" />
     <!-- The Violence profile id identifies one install; a restored copy would put one identity on two phones. -->
     <exclude domain="sharedpref" path="violence_profile.xml" />
+    <!-- The online friends key: the recovery code is how it moves to another phone. -->
+    <exclude domain="sharedpref" path="violence_friends.xml" />
+    <exclude domain="sharedpref" path="violence_friends_plain.xml" />
     <exclude domain="file" path="profile/" />
 </full-backup-content>

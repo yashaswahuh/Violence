@@ -14,9 +14,21 @@ internal object DesktopAnalysisRuntime {
 
     /** Where unpacked resources live, alongside the desktop log. */
     private val home: Path by lazy {
-        val base = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
-            ?: "${System.getProperty("user.home")}/.local/share"
-        Path.of(base, "violence", "analysis")
+        when {
+            DesktopPlatform.isWindows -> {
+                val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
+                    ?: Path.of(System.getProperty("user.home"), "AppData", "Local").toString()
+                Path.of(localAppData, "Violence", "analysis")
+            }
+            DesktopPlatform.isMac -> {
+                Path.of(System.getProperty("user.home"), "Library", "Application Support", "Violence", "analysis")
+            }
+            else -> {
+                val base = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+                    ?: "${System.getProperty("user.home")}/.local/share"
+                Path.of(base, "violence", "analysis")
+            }
+        }
     }
 
     /** Where unpacked resources and cached analyses live. */

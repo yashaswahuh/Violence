@@ -34,6 +34,18 @@ import com.music.violence.ui.components.backdrop.effects.blur
 import com.music.violence.ui.components.backdrop.effects.colorControls
 import com.music.violence.ui.components.backdrop.highlight.Highlight
 import com.music.violence.ui.components.backdrop.shadow.Shadow
+import com.music.violence.ui.eglass.GlassOpticsPresets
+import com.music.violence.ui.eglass.GlassToastsOverWindow
+import com.music.violence.ui.eglass.LocalGlassFloor
+import com.music.violence.ui.eglass.LocalGlassFloorColor
+import com.music.violence.ui.eglass.LocalGlassStage
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.glassEdge
+import com.music.violence.ui.eglass.glassInk
+import com.music.violence.ui.eglass.glassIsDark
+import com.music.violence.ui.eglass.glassPane
+import com.music.violence.ui.eglass.glassShaderSupported
+import com.music.violence.ui.eglass.rememberDimmedBackdrop
 
 /**
  * The page, held as one small still for the surfaces that live in windows of their own (dialogs,
@@ -153,6 +165,10 @@ fun GlassSurface(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    if (enhancedGlass()) {
+        EnhancedPanel(shape, modifier, content)
+        return
+    }
     val glass = rememberPanelGlass(shape)
     if (glass == null) {
         Surface(shape = shape, color = plainColor, modifier = modifier.violenceGlassRim(shape), content = content)
@@ -166,11 +182,52 @@ fun GlassSurface(
 }
 
 /**
+ * A dialog or sheet in Enhanced Liquid Glass: the kit's surface over the page's still, or nearly
+ * solid where there is none (or under "reduce dynamic blur"). Popups opened inside it are
+ * Material's, as the app's stage is in the window behind; toasts float over it.
+ */
+@Composable
+private fun EnhancedPanel(shape: CornerBasedShape, modifier: Modifier, content: @Composable () -> Unit) {
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val still = LocalAppStill.current?.takeUnless { reduceDynamicBlur || !glassShaderSupported }
+    if (still != null) {
+        DisposableEffect(still) {
+            still.acquire()
+            onDispose { still.release() }
+        }
+    }
+    val dark = glassIsDark()
+    val floor = MaterialTheme.colorScheme.surface
+    val ready = still?.backdrop?.hasStill == true
+    val base = GlassOpticsPresets.surface(dark)
+    val optics = base.copy(
+        tint = if (ready) base.tint.copy(alpha = if (dark) 0.66f else 0.72f) else floor.copy(alpha = 0.97f),
+        rim = 0.22f,
+        topReflection = 0.04f,
+        shadow = 0f,
+    )
+    // The still is of the page before the scrim went over it.
+    val backdrop = if (ready) rememberDimmedBackdrop(still!!.backdrop, SCRIM_ALPHA) else null
+    Box(modifier.glassPane(shape, optics, floor, backdrop).glassEdge(shape, dark).clip(shape)) {
+        CompositionLocalProvider(
+            LocalContentColor provides glassInk(),
+            LocalGlassStage provides null,
+            LocalGlassFloor provides null,
+            LocalGlassFloorColor provides floor,
+        ) {
+            content()
+        }
+        GlassToastsOverWindow()
+    }
+}
+
+/**
  * Whether a dialog or sheet will be drawn as glass right now — the callers that restructure
  * themselves for glass ask this, so the plain path stays the original code.
  */
 @Composable
 fun panelGlassActive(): Boolean {
+    if (enhancedGlass()) return true
     if (!LocalLiquidGlassEnabled.current || !isGlassSupported()) return false
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     return !reduceDynamicBlur && LocalAppStill.current != null
@@ -187,6 +244,12 @@ fun Modifier.snapshotGlassDisc(
     shape: CornerBasedShape,
     fallback: Color,
 ): Modifier {
+    if (enhancedGlass()) {
+        val dark = glassIsDark()
+        val still = backdrop.takeIf { it.hasStill && glassShaderSupported }
+        val optics = GlassOpticsPresets.clear(dark).copy(tint = if (still != null) Color.White.copy(alpha = 0.12f) else fallback.takeIf { it.luminance() > 0.25f } ?: Color.White.copy(alpha = 0.16f), blurDp = 5f)
+        return glassPane(shape, optics, Color(0xFF121214), still).clip(shape)
+    }
     if (!LocalLiquidGlassEnabled.current || !isGlassSupported()) {
         return clip(shape).background(fallback)
     }

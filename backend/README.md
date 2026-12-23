@@ -308,6 +308,7 @@ Every one of these is optional — `config/config.go` carries the same defaults.
 | `JAM_CONNECTION_IDLE_MS` | `900000` | Close a WebSocket that sends no message for 15 minutes. |
 | `JAM_ALLOWED_ORIGINS` | `https://yashaswahuh.is-a.dev,http://localhost,http://localhost:5173` | Comma-separated browser Origin allowlist. Native clients send no Origin and remain supported. |
 | `JAM_ENABLE_STATS` | `false` | Turns the open-app counter (`/api/presence`, `/api/stats/live`) back on. Violence leaves it off. |
+| `JAM_LISTEN_HOST` | `0.0.0.0` | Address to listen on. `127.0.0.1` when a proxy on the same machine is the only way in. |
 | `JAM_TRUST_PROXY` | `false` | Read `X-Forwarded-For` for rate limiting only when a trusted proxy terminates requests. |
 | `JAM_PUBLIC_ORIGIN` | *(none)* | Public origin emitted verbatim in invite deep links, e.g. `https://party.example.com`. Set it when TLS terminates upstream and `X-Forwarded-Proto` may be rewritten or dropped along the way. |
 | `PORT` | `8000` | Port the server listens on. |

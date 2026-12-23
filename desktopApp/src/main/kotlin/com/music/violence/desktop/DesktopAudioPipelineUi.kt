@@ -1,6 +1,9 @@
 package com.music.violence.desktop
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,8 +15,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +90,10 @@ internal fun DesktopAudioPipelineDialog(
                     DesktopStrings["skip_silence", "Skip silence"],
                     if (pipeline.skipSilence) DesktopStrings["on", "On"] else DesktopStrings["off", "Off"],
                 )
+                PipelineRow(
+                    DesktopStrings["sing_mode", "Sing Mode"],
+                    if (pipeline.singModeEnabled) DesktopStrings["on", "On"] else DesktopStrings["off", "Off"],
+                )
             }
             PipelineStage(DesktopStrings["pipeline_output_device", "Output"]) {
                 PipelineRow(DesktopStrings["pipeline_output_api", "Output API"], "javax.sound")
@@ -103,6 +113,57 @@ internal fun DesktopAudioPipelineDialog(
                     DesktopStrings["pipeline_buffers", "Buffer"],
                     pipeline.bufferBytes.takeIf { it > 0 }?.let { "${it / 1024} KB" },
                 )
+                val deviceName = pipeline.deviceName
+                if (DesktopDeviceAudioProfiles.isSaveableDevice(deviceName) && deviceName != null) {
+                    val savedProfiles by DesktopDeviceAudioProfiles.profiles.collectAsState()
+                    val hasSaved = savedProfiles.containsKey(deviceName)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = if (hasSaved) 0.18f else 0.12f))
+                                .clickable {
+                                    DesktopDeviceAudioProfiles.saveForDevice(deviceName)
+                                    DesktopPlayerHost.showMessage("Saved audio profile for $deviceName")
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = if (hasSaved) "Update profile · Saved" else "Save audio profile for device",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.9f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (hasSaved) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .clickable {
+                                        DesktopDeviceAudioProfiles.removeForDevice(deviceName)
+                                        DesktopPlayerHost.showMessage("Removed profile for $deviceName")
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

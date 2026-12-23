@@ -19,6 +19,7 @@ import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +62,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -89,6 +91,8 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
@@ -210,9 +214,13 @@ internal fun PlayerScrubber(
     transitionWindow: ClosedFloatingPointRange<Float>?,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
+    bestPartMs: Long? = null,
+    bestPartWindow: ClosedFloatingPointRange<Float>? = null,
+    onJumpToBestPart: (() -> Unit)? = null,
     centerLabel: @Composable BoxScope.() -> Unit = {},
 ) {
     val shown = shown()
+    val haptic = LocalHapticFeedback.current
     // Held as a State and read only inside the bar's draw: the blend republishes
     // every fade tick, and collecting it by value here would recompose the
     // scrubber and its labels thirty times a second for a change only the
@@ -221,6 +229,7 @@ internal fun PlayerScrubber(
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     // One clock for the bar and the "Mixing" label, so they breathe on the same beat.
     val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
+    val inBestPart = bestPartWindow != null && shown in bestPartWindow
     Column(Modifier.fillMaxWidth()) {
         ThinSlider(
             value = shown,
@@ -230,6 +239,7 @@ internal fun PlayerScrubber(
             mixing = mixing,
             mixPulse = mixPulse,
             transitionWindow = transitionWindow,
+            bestPartWindow = bestPartWindow,
         )
         Box(
             modifier = Modifier
@@ -262,7 +272,39 @@ internal fun PlayerScrubber(
                     .matchParentSize()
                     .graphicsLayer { alpha = 1f - mixPulse.cover },
             ) {
-                centerLabel()
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        centerLabel()
+                    }
+                    AnimatedVisibility(
+                        visible = inBestPart && !mixing,
+                        enter = fadeIn(tween(220)),
+                        exit = fadeOut(tween(180)),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = LocalPlayerTint.current.copy(alpha = 0.88f),
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Text(
+                                text = "Best Part",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LocalPlayerTint.current.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
             }
             val mixingShown by remember { derivedStateOf { mixPulse.cover > 0f } }
             if (mixingShown) {
@@ -1138,7 +1180,7 @@ private fun PillSegment(
  * whenever there is one.
  *
  * A party overrides the output rather than sitting beside it because the two
- * are not the same kind of fact. "Kushagra's Phone" answers which speaker in
+ * are not the same kind of fact. "Alex's Phone" answers which speaker in
  * this room; once there are four devices playing the same song, the room is no
  * longer what the listener is checking. The tap follows the label — whichever
  * one is on screen is the thing it opens.
@@ -1158,7 +1200,7 @@ internal fun OutputCaption(
     // float-capable route — still passes through Android's mixer, which may
     // resample it, so it no longer earns the same mark.
     // The host's first name, exactly as the output line already shortens the
-    // account's — "Kushagra's Jam" alongside "Kushagra's Phone".
+    // account's — "Alex's Jam" alongside "Alex's Phone".
     val jamName = badge.hostFirstName
         ?.let { stringResource(Res.string.listen_together_jam, it) }
         ?: stringResource(Res.string.listen_together_jam_unnamed)

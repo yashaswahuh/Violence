@@ -55,6 +55,7 @@ internal fun DesktopThinSlider(
     inactiveColor: Color = Color.White.copy(alpha = 0.26f),
     /** Halfway between the two track colours: visible against unplayed, invisible under played. */
     markerColor: Color = Color.White.copy(alpha = 0.5f),
+    verticalHitPadding: Dp = 22.dp,
 ) {
     var dragging by remember { mutableStateOf(false) }
     val height by animateDpAsState(
@@ -69,7 +70,7 @@ internal fun DesktopThinSlider(
     Box(
         modifier = modifier
             // Generous invisible hit target — the visible bar is only ~7dp.
-            .height(activeHeight + 22.dp)
+            .height(activeHeight + verticalHitPadding)
             // One gesture loop for both clicks and drags.
             .pointerInput(Unit) {
                 awaitEachGesture {

@@ -27,7 +27,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.music.violence.ui.eglass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -172,6 +172,9 @@ fun SongActionsMenu(
     onCopyLog: (() -> Unit)? = null,
     /** Opens the timing control offered only by the main player's menu. */
     onLyricsOffset: (() -> Unit)? = null,
+    /** Plays or stops a 15-second Best Part preview without changing the queue. */
+    onPreviewBestPart: (() -> Unit)? = null,
+    isPreviewingBestPart: Boolean = false,
     /**
      * True while a lookup for this track's album/artist ids is still in
      * flight, so it isn't yet known whether "Open album" and "Open artist"
@@ -338,6 +341,16 @@ fun SongActionsMenu(
             ActionRow(
                 icon = SfIcons.History,
                 label = stringResource(R.string.remove_from_history),
+                accent = palette.accent,
+                onClick = it,
+            )
+        }
+        onPreviewBestPart?.let {
+            ActionRow(
+                icon = SfIcons.AutoAwesome,
+                label = stringResource(
+                    if (isPreviewingBestPart) R.string.stop_best_part_preview else R.string.preview_best_part,
+                ),
                 accent = palette.accent,
                 onClick = it,
             )

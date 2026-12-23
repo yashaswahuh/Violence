@@ -173,7 +173,13 @@ internal class QueueTracks(
     }
 }
 
-internal fun splitQueue(queue: List<Song>, currentIndex: Int, showHistory: Boolean = false): QueueTracks {
+internal fun splitQueue(
+    queue: List<Song>,
+    currentIndex: Int,
+    showHistory: Boolean = false,
+    /** The account's listening history, newest first. Null lists the queue's own earlier entries. */
+    recentPlays: List<Song>? = null,
+): QueueTracks {
     if (currentIndex !in queue.indices) return QueueTracks.EMPTY
     // Keyed by the entry's own id, so a row keeps its identity through a reorder.
     // Entries without one (a party's tracks, a queue restored from before ids
@@ -206,9 +212,36 @@ internal fun splitQueue(queue: List<Song>, currentIndex: Int, showHistory: Boole
             QueueTier.AUTOPLAY -> autoplay += track(index, "autoplay")
         }
     }
-    val history = if (showHistory) (0 until currentIndex).map { track(it, "history") } else emptyList()
+    val history = when {
+        !showHistory -> emptyList()
+        recentPlays != null -> recentRows(recentPlays, queue[currentIndex])
+        else -> (0 until currentIndex).map { track(it, "history") }
+    }
     return QueueTracks(track(currentIndex, "np"), user, context, autoplay, history)
 }
+
+/** The timeline index of a row that comes from listening history rather than from the queue. */
+internal const val RECENT_PLAY_INDEX = -1
+
+/** How many songs of listening history the queue lists. */
+private const val RECENT_PLAY_ROWS = 25
+
+/**
+ * Listening history as the queue draws it: oldest at the top, so the latest play
+ * sits just above Now playing. The song now playing is left out — the account
+ * records it as soon as it starts, sometimes under its other version's id.
+ */
+private fun recentRows(recentPlays: List<Song>, current: Song): List<QueueTrack> =
+    recentPlays
+        .filterNot {
+            it.videoId == current.videoId ||
+                (it.title.equals(current.title, ignoreCase = true) &&
+                    it.artist.equals(current.artist, ignoreCase = true))
+        }
+        .distinctBy { it.videoId }
+        .take(RECENT_PLAY_ROWS)
+        .asReversed()
+        .map { QueueTrack(RECENT_PLAY_INDEX, it, "recent_" + it.videoId) }
 
 /** Placement-only item motion; see [QUEUE_ROW_MOTION]. */
 private fun LazyItemScope.queueMotion(): Modifier =
@@ -229,6 +262,8 @@ internal fun InlineQueue(
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onClear: () -> Unit,
+    /** Plays a song picked from listening history, which has no place in the queue. */
+    onPlayRecent: (Song) -> Unit,
     onScrollingChange: (Boolean) -> Unit = {},
     onDragActiveChange: (Boolean) -> Unit = {},
     /** Phone only: let queue scrolling dismiss/restore the lower half player. */
@@ -248,7 +283,10 @@ internal fun InlineQueue(
         onHide = onHidePlayer,
     )
     val showHistory by PlayerSettings.showQueueHistory.collectAsStateWithLifecycle()
-    val tracks = remember(queue, currentIndex, showHistory) { splitQueue(queue, currentIndex, showHistory) }
+    val recentPlays = if (showHistory) PlayerPlatform.host.rememberRecentPlays() else null
+    val tracks = remember(queue, currentIndex, showHistory, recentPlays) {
+        splitQueue(queue, currentIndex, showHistory, recentPlays)
+    }
     val drag = rememberQueueDrag(listState, tracks, onMove, onDragActiveChange)
     val nowPlaying = tracks.nowPlaying
     val contextSong = tracks.context.firstOrNull()?.song
@@ -260,7 +298,8 @@ internal fun InlineQueue(
     // Keep Now playing in view; history is available by scrolling upwards.
     // Include the entry key because trimming history can leave the index unchanged.
     var hasScrolledOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(currentIndex, nowPlaying?.key, showHistory) {
+    // And on history first appearing, which can be after the queue has opened.
+    LaunchedEffect(currentIndex, nowPlaying?.key, showHistory, tracks.history.isEmpty()) {
         val nowPlayingRow = if (tracks.history.isEmpty()) 0 else tracks.history.size + 1
         val scrolledAway = listState.firstVisibleItemIndex != nowPlayingRow || listState.firstVisibleItemScrollOffset != 0
         if (drag.held == null && nowPlaying != null && scrolledAway) {
@@ -313,11 +352,16 @@ internal fun InlineQueue(
                         )
                     }
                     items(tracks.history, key = { it.key }) { track ->
+                        val recent = track.timelineIndex == RECENT_PLAY_INDEX
                         InlineQueueRow(
                             song = track.song,
                             isCurrent = false,
-                            onClick = { onJumpTo(track.timelineIndex) },
+                            onClick = {
+                                if (recent) onPlayRecent(track.song) else onJumpTo(track.timelineIndex)
+                            },
                             onRemove = { onRemove(track.timelineIndex) },
+                            // A history row is not in the queue to be taken out of it.
+                            removable = !recent,
                             locked = controlsLocked,
                             modifier = queueMotion(),
                         )
@@ -728,6 +772,8 @@ private fun InlineQueueRow(
     modifier: Modifier = Modifier,
     /** @see InlineQueue */
     locked: Boolean = false,
+    /** Whether the row carries the ✕ that takes it out of the queue. */
+    removable: Boolean = true,
     /** Shows the handle; drags on it go to the callbacks below. */
     draggable: Boolean = false,
     /** The copy drawn under the finger while the row is being moved. */
@@ -805,7 +851,7 @@ private fun InlineQueueRow(
             )
             Spacer(Modifier.width(10.dp))
         }
-        if (!locked) {
+        if (!locked && removable) {
             Box(
                 modifier = Modifier
                     .size(32.dp)

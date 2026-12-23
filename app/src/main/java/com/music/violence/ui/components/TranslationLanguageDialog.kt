@@ -1,5 +1,7 @@
 package com.music.violence.ui.components
 
+import com.music.violence.ui.eglass.GlassTextField
+import com.music.violence.ui.eglass.enhancedGlass
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -228,6 +230,17 @@ fun TranslationLanguageDialog(
 
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    if (enhancedGlass()) {
+        GlassTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            placeholder = stringResource(R.string.search_languages),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            leading = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        )
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

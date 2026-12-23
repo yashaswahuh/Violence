@@ -27,7 +27,7 @@ class JamInviteLinkTest {
         )
         assertEquals(
             "A1B2C3",
-            JamInviteLink.parse("https://bitchord.kushagrasingh.in/invite/a1b2c3"),
+            JamInviteLink.parse("https://bitchord.app/invite/a1b2c3"),
         )
     }
 
@@ -199,7 +199,7 @@ class JamInviteLinkTest {
 
     @Test
     fun `invariant 4 explicit invite target ignores idle fallback`() {
-        val explicitInvite = "https://bitchord.kushagrasingh.in/invite/JAM004?server=https%3A%2F%2Ftarget.party.com"
+        val explicitInvite = "https://bitchord.app/invite/JAM004?server=https%3A%2F%2Ftarget.party.com"
         val parsed = JamInviteLink.parseInvite(explicitInvite)
         assertEquals("JAM004", parsed?.code)
         assertEquals("https://target.party.com", parsed?.serverUrl)

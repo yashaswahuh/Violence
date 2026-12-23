@@ -4,13 +4,21 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +27,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -40,6 +49,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.music.violence.ui.components.PAGE_GUTTER
+import com.music.violence.ui.effects.BlurText
+import com.music.violence.ui.effects.LocalUiEffects
 import kotlin.math.max
 import kotlin.math.min
 
@@ -82,6 +93,8 @@ class ViolenceSharedStyle(
      * glass, the rule and its star, and the headings are all as they were.
      */
     val unslop: Boolean = false,
+    /** Pixelfall (experimental): headings are plain bold type and cards carry no coloured rim light. */
+    val pixelfall: Boolean = false,
 )
 
 /** Null while the style is off. */
@@ -137,6 +150,10 @@ fun ViolenceSectionHeader(
     hero: Boolean,
     style: ViolenceSharedStyle,
 ) {
+    if (style.pixelfall) {
+        PlainSectionHeader(title, subtitle, onShowAll, showAllLabel, hero, style)
+        return
+    }
     val density = LocalDensity.current
     val capped = Density(density.density, ViolenceStyleText.cappedFontScale(density.fontScale))
     val heading = ViolenceStyleText.split(if (style.unslop) UnslopCopy.clean(title) else title)
@@ -243,6 +260,112 @@ fun ViolenceSectionHeader(
 }
 
 /**
+ * Pixelfall's section header: optional glowing star badge for hero shelves, bold title,
+ * fading horizontal hairline rule, and a frosted "See all →" pill when [onShowAll] is provided.
+ */
+@Composable
+private fun PlainSectionHeader(
+    title: String,
+    subtitle: String,
+    onShowAll: (() -> Unit)?,
+    showAllLabel: String,
+    hero: Boolean,
+    style: ViolenceSharedStyle,
+) {
+    Column(
+        Modifier
+            .padding(start = PAGE_GUTTER + 4.dp, end = PAGE_GUTTER + 4.dp, top = 12.dp, bottom = 10.dp)
+            .fillMaxWidth(),
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hero) {
+                val starAccent = if (style.neutral) style.ink else style.accent
+                Canvas(Modifier.size(28.dp)) {
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to style.ink.copy(alpha = 0.22f),
+                            0.65f to style.ink.copy(alpha = 0.08f),
+                            1f to Color.Transparent,
+                            center = c,
+                            radius = size.minDimension / 2f,
+                        ),
+                        radius = size.minDimension / 2f,
+                        center = c,
+                    )
+                    drawSparkle(c, size.minDimension * 0.28f, starAccent, style.ink)
+                }
+                Spacer(Modifier.width(10.dp))
+            }
+            BlurText(
+                text = if (style.unslop) UnslopCopy.clean(title) else title,
+                style = (if (hero) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+                    .copy(
+                        fontWeight = if (hero) {
+                            androidx.compose.ui.text.font.FontWeight.Medium
+                        } else {
+                            androidx.compose.ui.text.font.FontWeight.Bold
+                        },
+                    ),
+                color = style.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                enabled = LocalUiEffects.current.blurText,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.width(12.dp))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to style.ink.copy(alpha = 0.24f),
+                            0.75f to style.ink.copy(alpha = 0.10f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+            )
+            if (onShowAll != null) {
+                Spacer(Modifier.width(10.dp))
+                val pillShape = RoundedCornerShape(percent = 50)
+                Box(
+                    Modifier
+                        .clip(pillShape)
+                        .background(style.ink.copy(alpha = 0.10f))
+                        .border(0.75.dp, style.ink.copy(alpha = 0.20f), pillShape)
+                        .semantics { role = Role.Button }
+                        .clickable(onClick = onShowAll)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$showAllLabel \u2192",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        color = style.ink.copy(alpha = 0.90f),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = if (style.unslop) UnslopCopy.clean(subtitle) else subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = style.ink.copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+/**
  * The rule after a heading: a beam of light that grows out of nothing and ends in a four-point star.
  * The beam is the line with two soft layers under it, so it reads as lit and not drawn. The hero
  * heading ends in a larger star with a small companion that twinkles while the style may move
@@ -337,7 +460,7 @@ fun Modifier.violenceCardRim(
         onDrawWithContent {
             drawContent()
             strokeOutline(outline, Color.White.copy(alpha = 0.16f), style = thin)
-            if (!style.neutral) {
+            if (!style.neutral && !style.pixelfall) {
                 val fraction = glowFraction().coerceIn(0f, 1f)
                 if (fraction > 0.001f) {
                     val edge = if (fraction >= 0.999f) {

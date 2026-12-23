@@ -40,4 +40,7 @@
     <string name="update_channel">Updates</string>
     <string name="update_ready">Violence update ready</string>
     <string name="update_tap">Tap to install the update from your phone.</string>
+    <string name="experimental">Experimental</string>
+    <string name="pixelfall">Pixelfall</string>
+    <string name="pixelfall_true_colors">True colours</string>
 </resources>

@@ -10,6 +10,7 @@ import {
 } from '@/styles/violenceStyle';
 
 const STORAGE_KEY = 'bitchord:violence-style';
+const PIXELFALL_MIGRATION_KEY = 'bitchord:pixelfall-v099-migrated';
 
 interface ViolenceStyleStore {
   style: StyleState;
@@ -21,18 +22,31 @@ interface ViolenceStyleStore {
   setCustomColor: (customColor: string) => void;
   setHeadingFont: (headingFont: StyleHeadingFont) => void;
   setReduceTransparency: (reduceTransparency: boolean) => void;
+  setPixelfall: (pixelfall: boolean) => void;
+  setPixelfallTrueColors: (pixelfallTrueColors: boolean) => void;
 }
 
 function loadSavedState(): StyleState {
   try {
+    const migrated = localStorage.getItem(PIXELFALL_MIGRATION_KEY) === '1';
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STYLE_STATE;
+    if (!raw) {
+      if (!migrated) localStorage.setItem(PIXELFALL_MIGRATION_KEY, '1');
+      return DEFAULT_STYLE_STATE;
+    }
     const parsed = JSON.parse(raw);
-    return {
+    const loaded: StyleState = {
       ...DEFAULT_STYLE_STATE,
       ...parsed,
       enabled: Boolean(parsed.enabled), // strictly enforce boolean
+      pixelfall: !migrated ? true : parsed.pixelfall === undefined ? true : Boolean(parsed.pixelfall),
+      pixelfallTrueColors: !migrated ? true : parsed.pixelfallTrueColors === undefined ? true : Boolean(parsed.pixelfallTrueColors),
     };
+    if (!migrated) {
+      localStorage.setItem(PIXELFALL_MIGRATION_KEY, '1');
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
+    }
+    return loaded;
   } catch {
     return DEFAULT_STYLE_STATE;
   }
@@ -40,6 +54,7 @@ function loadSavedState(): StyleState {
 
 function saveState(state: StyleState) {
   try {
+    localStorage.setItem(PIXELFALL_MIGRATION_KEY, '1');
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Storage quota or private browsing mode
@@ -68,27 +83,30 @@ function applyDomState(state: StyleState) {
   if (state.enabled) {
     document.documentElement.setAttribute('data-violence-style', 'true');
     document.documentElement.setAttribute('data-vs-font', state.headingFont.toLowerCase().replace('_', '-'));
-    
-    // Update theme-color meta tags to dark luminous canvas
-    const themeMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-    themeMetas.forEach((meta) => {
-      meta.setAttribute('content', '#05050A');
-    });
-
     updateFavicon(state.customColor || '#3F7BFF');
   } else {
     document.documentElement.removeAttribute('data-violence-style');
     document.documentElement.removeAttribute('data-vs-font');
+    updateFavicon(null);
+  }
+  if (state.pixelfall) {
+    document.documentElement.setAttribute('data-pixelfall', 'true');
+  } else {
+    document.documentElement.removeAttribute('data-pixelfall');
+  }
 
-    // Restore default theme-colors
+  if (state.enabled || state.pixelfall) {
+    const themeMetas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    themeMetas.forEach((meta) => {
+      meta.setAttribute('content', '#05050A');
+    });
+  } else {
     const darkMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][media*="dark"]');
     if (darkMeta) darkMeta.setAttribute('content', '#1f1f1f');
     const lightMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][media*="light"]');
     if (lightMeta) lightMeta.setAttribute('content', '#ffffff');
     const defaultMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
     if (defaultMeta) defaultMeta.setAttribute('content', '#1f1f1f');
-
-    updateFavicon(null);
   }
 }
 
@@ -113,5 +131,7 @@ export const useViolenceStyle = create<ViolenceStyleStore>()((set, get) => {
     setCustomColor: (customColor) => update({ customColor }),
     setHeadingFont: (headingFont) => update({ headingFont }),
     setReduceTransparency: (reduceTransparency) => update({ reduceTransparency }),
+    setPixelfall: (pixelfall) => update({ pixelfall }),
+    setPixelfallTrueColors: (pixelfallTrueColors) => update({ pixelfallTrueColors }),
   };
 });

@@ -106,6 +106,8 @@ fun TvSettingsScreen(
     val refreshRate by TvRefreshRateController.preference.collectAsState()
     val reduceMotion by AppSettings.reduceAnimation.collectAsState()
     val reduceTransparency by AppSettings.reduceDynamicBlur.collectAsState()
+    val pixelfallOn by TvSettings.tvPixelfallEnabled.collectAsState()
+    val pixelfallTrueColors by TvSettings.tvPixelfallTrueColors.collectAsState()
 
     var blurb by remember { mutableStateOf(DefaultBlurb) }
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
@@ -353,6 +355,26 @@ fun TvSettingsScreen(
                     onFocused = { blurb = "Replaces blurred backgrounds with solid ones. Helps on slower TVs." },
                     onClick = { AppSettings.setReduceDynamicBlur(!reduceTransparency) },
                 )
+            }
+
+            item { TvListHeader("Experimental") }
+            item {
+                TvListRow(
+                    title = "Pixelfall",
+                    value = onOff(pixelfallOn),
+                    onFocused = { blurb = "Animated dithered visualizer curtains and glowing gradient backdrop driven by the song's colours." },
+                    onClick = { TvSettings.setTvPixelfallEnabled(!pixelfallOn) },
+                )
+            }
+            if (pixelfallOn) {
+                item {
+                    TvListRow(
+                        title = "True Song-Art Colours",
+                        value = onOff(pixelfallTrueColors),
+                        onFocused = { blurb = "Builds all five gradient stops directly from the cover's prominent colours instead of close presets." },
+                        onClick = { TvSettings.setTvPixelfallTrueColors(!pixelfallTrueColors) },
+                    )
+                }
             }
 
             item { TvListHeader("Violence Profile") }

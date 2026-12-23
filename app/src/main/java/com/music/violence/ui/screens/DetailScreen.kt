@@ -1,5 +1,10 @@
 package com.music.violence.ui.screens
 
+import com.music.violence.ui.eglass.GlassTextField
+import com.music.violence.ui.eglass.GlassGroupItem
+import com.music.violence.ui.eglass.GlassButtonGroup
+import com.music.violence.ui.eglass.GlassSurfaceButton
+import com.music.violence.ui.eglass.enhancedGlass
 import com.music.violence.ui.violencestyle.ViolenceStyleSettings
 import com.music.violence.ui.violencestyle.violenceDetailGlow
 import com.music.violence.ui.components.trackArtSize
@@ -32,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,7 +73,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.music.violence.ui.eglass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -196,6 +202,9 @@ private const val ARTIST_PHOTO_RATIO = 0.95f
 
 /** Room the title, credit, meta and buttons need at the foot of a full-screen cover. */
 private val FULL_COVER_TEXT_BLOCK = 210.dp
+
+/** How far the title reaches up into the foot of the picture, where it is already melting into the page. */
+private val FULL_COVER_OVERLAP = 28.dp
 
 /** The framed sleeve on a release page, as a fraction of the page width. */
 private const val SLEEVE_FRACTION = 0.76f
@@ -547,7 +556,11 @@ fun DetailScreen(
                 // Experimental: an album or playlist with a cover gets the player's
                 // full-width, square artwork instead of the framed sleeve.
                 val fullCover = !isArtist && fullCoverPages && page.thumbnailUrl != null
-                val coverHeight = (maxWidth * 1.2f).coerceAtMost(maxHeight * 0.62f)
+                // The picture itself is as wide as the page and square (never taller than 62% of the window,
+                // so a landscape page still has room for its tracks); the title and buttons then sit on the
+                // blurred copy of it below, which is why the page is that much taller than the picture.
+                val pictureHeight = maxWidth.coerceAtMost(maxHeight * 0.62f)
+                val coverHeight = pictureHeight + FULL_COVER_TEXT_BLOCK - FULL_COVER_OVERLAP
                 // A folder's grid view: the same column count the Library's
                 // "Show all" grids reach at this width.
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
@@ -562,6 +575,7 @@ fun DetailScreen(
                         palette = palette,
                         canvas = canvas,
                         artHeight = if (fullCover) coverHeight else artHeight,
+                        pictureHeight = pictureHeight.takeIf { fullCover },
                         listState = listState,
                         heroUrl = appleArt?.heroUrl.takeIf { isArtist },
                         modifier = Modifier.matchParentSize(),
@@ -1044,22 +1058,27 @@ private fun ReleaseHeader(
                     // playlist — so there is no library to add it to, and a
                     // greyed-out plus would only promise one. Apple Music's
                     // own pair for that case: Play and Shuffle, side by side.
-                    ActionPill(
-                        icon = ViolenceIcons.Play,
-                        label = stringResource(R.string.play),
-                        onClick = onPlay,
-                        filled = true,
-                        size = RELEASE_SIDE_BUTTON,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ActionPill(
-                        icon = ViolenceIcons.Shuffle,
-                        label = stringResource(R.string.shuffle),
-                        onClick = onShuffle,
-                        filled = false,
-                        size = RELEASE_SIDE_BUTTON,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (enhancedGlass()) {
+                        // The pair share one body of glass.
+                        PlayShuffleGroup(onPlay, onShuffle, Modifier.weight(1f))
+                    } else {
+                        ActionPill(
+                            icon = ViolenceIcons.Play,
+                            label = stringResource(R.string.play),
+                            onClick = onPlay,
+                            filled = true,
+                            size = RELEASE_SIDE_BUTTON,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ActionPill(
+                            icon = ViolenceIcons.Shuffle,
+                            label = stringResource(R.string.shuffle),
+                            onClick = onShuffle,
+                            filled = false,
+                            size = RELEASE_SIDE_BUTTON,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     // The song cache's copies, saved to Downloads in one go —
                     // from disk, so it works offline. See [LocalFolder.onDownload].
                     onDownloadAll?.let {
@@ -1147,6 +1166,30 @@ private fun DetailSearchField(
             focus.requestFocus()
             onFocused()
         }
+    }
+
+    if (enhancedGlass()) {
+        GlassTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.padding(horizontal = HEADER_GUTTER).padding(bottom = 10.dp).focusRequester(focus),
+            placeholder = stringResource(R.string.search_this_list),
+            corner = 23.dp,
+            leading = { Icon(ViolenceIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailing = {
+                Box(
+                    Modifier.size(24.dp).clip(CircleShape).clickable { if (query.isEmpty()) onClose() else onQueryChange("") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = stringResource(if (query.isEmpty()) R.string.close_search else R.string.clear_search),
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            },
+        )
+        return
     }
 
     Row(
@@ -1409,6 +1452,8 @@ private fun PageBackground(
     artHeight: Dp,
     listState: LazyListState,
     heroUrl: String? = null,
+    /** Set on an album or playlist: the tallest the whole picture may stand; the rest of [artHeight] is its blurred copy. */
+    pictureHeight: Dp? = null,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -1423,6 +1468,10 @@ private fun PageBackground(
     // in it, so wherever the glow tints the page there was a straight edge across the screen where the two
     // met. Not under a canvas clip: a video is a view of its own and cannot be masked like a picture.
     val fadeToPage = canvas == null
+    // The picture is shown whole, as Apple Music does: as wide as the page and as tall as it is, from the
+    // top, with its own blurred copy filling what lies below it. Cropped to fill the box, a square cover
+    // lost its sides. Under a canvas clip the video fills the box, so the still keeps filling it too.
+    val uncropped = canvas == null
     Box(modifier.clipToBounds()) {
         Box(
             Modifier
@@ -1435,21 +1484,80 @@ private fun PageBackground(
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .drawWithContent {
                                 drawContent()
-                                drawRect(PAGE_FOOT_FADE, blendMode = BlendMode.DstIn)
+                                drawRect(if (uncropped) PAGE_FOOT_FADE_WHOLE else PAGE_FOOT_FADE, blendMode = BlendMode.DstIn)
                             }
                     } else {
                         Modifier
                     },
                 ),
         ) {
-            AsyncImage(
-                model = art,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(palette.elevated),
-            )
+            if (uncropped) {
+                // Behind the picture: its own blurred copy, or the page's colour where blurring is off.
+                if (softenFoot) {
+                    AsyncImage(
+                        model = art,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(palette.elevated)
+                            .blur(SOFT_FOOT_BLUR, BlurredEdgeTreatment.Rectangle),
+                    )
+                } else {
+                    Box(Modifier.matchParentSize().background(palette.wash))
+                }
+                // Over the blurred copy, so the text under the picture reads on the cover's own colour rather
+                // than on a flat one: clear where the picture is, easing to the page's colour toward the foot.
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.50f to Color.Transparent,
+                                0.72f to palette.wash.copy(alpha = 0.45f),
+                                1.00f to palette.wash.copy(alpha = 0.90f),
+                            ),
+                        ),
+                )
+                AsyncImage(
+                    model = art,
+                    contentDescription = null,
+                    // Fit, not Fill: the whole picture, whatever its shape; a square one is simply as wide as the page.
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .then(if (pictureHeight != null) Modifier.heightIn(max = pictureHeight) else Modifier)
+                        // The last of it melts into the blurred copy under it, so there is no edge.
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(WHOLE_PICTURE_FOOT, blendMode = BlendMode.DstIn)
+                        },
+                )
+            } else {
+                AsyncImage(
+                    model = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(palette.elevated),
+                )
+            }
+
+            // A touch of shade across the very top, so the clock and the bar's buttons stay legible over
+            // a bright cover.
+            if (uncropped) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Transparent))),
+                )
+            }
 
             // Above the still art but below the scrim, so the scrim that
             // settles the header into the page still sits over it. Always
@@ -1467,7 +1575,7 @@ private fun PageBackground(
             // picture loses its detail before it loses its colour — a merge
             // rather than a fade to a flat tint. The same request as the sharp
             // copy, so it is a memory-cache hit and lands on the same frame.
-            if (softenFoot) {
+            if (softenFoot && !uncropped) {
                 AsyncImage(
                     model = art,
                     contentDescription = null,
@@ -1521,6 +1629,23 @@ private val PAGE_FOOT_FADE = Brush.verticalGradient(
     0.65f to Color.Black.copy(alpha = 0.70f),
     0.82f to Color.Black.copy(alpha = 0.28f),
     0.94f to Color.Black.copy(alpha = 0.05f),
+    1.00f to Color.Transparent,
+)
+
+/**
+ * The page's fade when the picture is shown whole: nothing is taken from the picture itself, which
+ * ends about five sixths of the way down; only the blurred copy below it is let go into the page.
+ */
+private val PAGE_FOOT_FADE_WHOLE = Brush.verticalGradient(
+    0.86f to Color.Black,
+    0.93f to Color.Black.copy(alpha = 0.55f),
+    0.98f to Color.Black.copy(alpha = 0.10f),
+    1.00f to Color.Transparent,
+)
+
+/** The picture's own last tenth, which melts into the blurred copy behind it. */
+private val WHOLE_PICTURE_FOOT = Brush.verticalGradient(
+    0.86f to Color.Black,
     1.00f to Color.Transparent,
 )
 
@@ -1631,6 +1756,23 @@ private fun ActionPill(
     // says so.
     val haptics = rememberHaptics()
     val content = if (filled) Color.Black else MaterialTheme.colorScheme.onSurface
+    if (enhancedGlass()) {
+        GlassSurfaceButton(
+            onClick = {
+                haptics.play(Haptic.Resume)
+                onClick()
+            },
+            modifier = modifier.height(size),
+            tint = Color.White.takeIf { filled },
+            contentColor = content,
+            minHeight = size,
+        ) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(text = label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        }
+        return
+    }
     Row(
         modifier = modifier
             .height(size)
@@ -1667,6 +1809,30 @@ private fun ActionPill(
             maxLines = 1,
         )
     }
+}
+
+/** Play and Shuffle as the kit's Button Group. */
+@Composable
+private fun PlayShuffleGroup(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberHaptics()
+    val play = stringResource(R.string.play)
+    val shuffle = stringResource(R.string.shuffle)
+    fun item(icon: ImageVector, label: String, action: () -> Unit) = GlassGroupItem(
+        onClick = {
+            haptics.play(Haptic.Resume)
+            action()
+        },
+    ) {
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text = label, maxLines = 1)
+    }
+    GlassButtonGroup(
+        items = listOf(item(ViolenceIcons.Play, play, onPlay), item(ViolenceIcons.Shuffle, shuffle, onShuffle)),
+        modifier = modifier,
+        height = RELEASE_SIDE_BUTTON,
+        fill = true,
+    )
 }
 
 /**

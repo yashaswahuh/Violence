@@ -51,6 +51,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.violence.data.settings.AppSettings
+import com.music.violence.ui.eglass.GlassOpticsPresets
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.glassEdge
+import com.music.violence.ui.eglass.glassFloorColor
+import com.music.violence.ui.eglass.glassIsDark
+import com.music.violence.ui.eglass.glassPane
+import com.music.violence.ui.eglass.glassRise
+import com.music.violence.ui.eglass.glassShaderSupported
 import kotlinx.coroutines.launch
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -1035,6 +1043,14 @@ internal fun AlertScaffold(
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(ALERT_CORNER)
+    val enhanced = enhancedGlass()
+    val dark = glassIsDark()
+    val floor = glassFloorColor()
+    val backdrop = if (enhanced && frosted && !reduceDynamicBlur && glassShaderSupported) {
+        LocalAppBackdrop.current
+    } else {
+        null
+    }
 
     Box(
         modifier = Modifier
@@ -1050,15 +1066,32 @@ internal fun AlertScaffold(
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
-                .clip(shape)
                 .then(
-                    if (reduceDynamicBlur || !frosted) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                    if (enhanced) {
+                        val base = GlassOpticsPresets.surface(dark)
+                        val optics = if (backdrop == null) {
+                            base.copy(tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                        } else {
+                            base
+                        }
+                        Modifier
+                            .glassRise()
+                            .glassPane(shape, optics, floor, backdrop)
+                            .glassEdge(shape, dark)
+                            .clip(shape)
                     } else {
-                        Modifier.optimizedHazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
-                        )
+                        Modifier
+                            .clip(shape)
+                            .then(
+                                if (reduceDynamicBlur || !frosted) {
+                                    Modifier.background(MaterialTheme.colorScheme.surface)
+                                } else {
+                                    Modifier.optimizedHazeEffect(
+                                        state = hazeState,
+                                        style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                                    )
+                                },
+                            )
                     },
                 )
                 .clickable(

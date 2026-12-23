@@ -12,6 +12,7 @@ package com.music.violence.playback.audio.bitperfect
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import com.music.violence.playback.audio.NativeAudioDsp
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.round
@@ -115,6 +116,29 @@ internal object BitPerfectPcm {
             input.remaining() / (inBytes * channelCount),
             output.remaining() / (outBytes * channelCount),
         )
+        if (frames == 0) return true
+        val nativeEnc = nativeEncoding(encoding)
+        if (NativeAudioDsp.available && nativeEnc >= 0 && input.isDirect && output.isDirect) {
+            val inPos = input.position()
+            val outPos = output.position()
+            val packed = NativeAudioDsp.bitPerfectConvertDirect(
+                input,
+                inPos,
+                input.remaining(),
+                nativeEnc,
+                channelCount,
+                outputBits,
+                output,
+                outPos,
+                output.remaining(),
+            )
+            if (packed >= 0L) {
+                val converted = (packed ushr 1).toInt()
+                input.position(inPos + converted * inBytes * channelCount)
+                output.position(outPos + converted * outBytes * channelCount)
+                return (packed and 1L) != 0L
+            }
+        }
         input.order(byteOrder(encoding))
         output.order(ByteOrder.LITTLE_ENDIAN)
         var exact = true
@@ -160,6 +184,17 @@ internal object BitPerfectPcm {
         } else {
             input.int / 2_147_483_648.0
         }
+    }
+
+    internal fun nativeEncoding(encoding: Int): Int = when (encoding) {
+        C.ENCODING_PCM_16BIT -> NativeAudioDsp.BP_PCM_16_LE
+        C.ENCODING_PCM_16BIT_BIG_ENDIAN -> NativeAudioDsp.BP_PCM_16_BE
+        C.ENCODING_PCM_24BIT -> NativeAudioDsp.BP_PCM_24_LE
+        C.ENCODING_PCM_24BIT_BIG_ENDIAN -> NativeAudioDsp.BP_PCM_24_BE
+        C.ENCODING_PCM_32BIT -> NativeAudioDsp.BP_PCM_32_LE
+        C.ENCODING_PCM_32BIT_BIG_ENDIAN -> NativeAudioDsp.BP_PCM_32_BE
+        C.ENCODING_PCM_FLOAT -> NativeAudioDsp.BP_PCM_FLOAT_LE
+        else -> -1
     }
 
     internal fun byteOrder(encoding: Int): ByteOrder =

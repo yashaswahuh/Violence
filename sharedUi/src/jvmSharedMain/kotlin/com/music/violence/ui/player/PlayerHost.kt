@@ -78,6 +78,14 @@ interface PlayerHost {
     @Composable
     fun rememberRemoteArtworkUrl(song: Song?): String?
 
+    /**
+     * The account's listening history, newest first, for the queue's "Previously
+     * played". Null where there is none to show — signed out, or nothing fetched
+     * — and the queue lists its own earlier entries instead.
+     */
+    @Composable
+    fun rememberRecentPlays(): List<Song>? = null
+
     /** The system output level the player's volume bar drives, if it drives one. */
     val volume: SystemVolume
 
@@ -249,6 +257,8 @@ interface PlayerSettingsSource {
     val canvasOverCellular: StateFlow<Boolean>
     val fullBleedArtwork: StateFlow<Boolean>
     val hideSongStatus: StateFlow<Boolean>
+    /** Leave out the drag bar at the top of the player. Dragging the player closed still works. */
+    val hidePlayerHandle: StateFlow<Boolean>
     val showQueueHistory: StateFlow<Boolean>
     val hideVolumeBar: StateFlow<Boolean>
     /** Hide the device status bar while the player is up. Always false where there is none. */

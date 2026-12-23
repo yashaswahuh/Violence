@@ -48,6 +48,7 @@ import com.music.violence.data.model.MoodGenre
 import com.music.violence.data.model.MoodGenreSection
 import com.music.violence.data.model.ShelfItem
 import com.music.violence.data.model.UiState
+import com.music.violence.ui.components.DesktopPageHeader
 import com.music.violence.ui.components.MessageState
 import com.music.violence.ui.components.PAGE_GUTTER
 import com.music.violence.ui.components.PullToRefresh
@@ -66,8 +67,9 @@ fun ExploreScreen(
     pullState: PullToRefreshState,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-    /** The big "Explore" heading; the desktop's pages carry none. */
+    /** The big heading ("New" / "Explore"). */
     showTitle: Boolean = true,
+    title: String? = null,
 ) {
     PullToRefresh(
         refreshing = refreshing,
@@ -84,18 +86,9 @@ fun ExploreScreen(
             ) {
                 if (showTitle) {
                     item {
-                        Text(
-                            text = stringResource(Res.string.explore),
-                            style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            // 14dp under the title, the same gap Library leaves
-                            // above its first card (8dp title + 6dp Replay row).
-                            modifier = Modifier.padding(
-                                start = PAGE_GUTTER,
-                                end = PAGE_GUTTER,
-                                top = 8.dp,
-                                bottom = 14.dp,
-                            ),
+                        DesktopPageHeader(
+                            title = title ?: stringResource(Res.string.explore),
+                            modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }
                 }
@@ -322,13 +315,9 @@ fun MoodGenrePlaylistsScreen(
         modifier = modifier.fillMaxSize(),
     ) {
         item {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.displayLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+            DesktopPageHeader(
+                title = title,
+                modifier = Modifier.padding(bottom = 4.dp),
             )
         }
         when (state) {

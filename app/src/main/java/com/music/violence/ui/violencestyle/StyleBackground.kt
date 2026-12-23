@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.toIntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.violence.ui.rememberIsForeground
@@ -51,17 +53,42 @@ class ViolenceBackgroundHolder(val graphicsLayer: GraphicsLayer) {
     var ready by mutableStateOf(false)
         internal set
 
+    /** Where the picture lies on screen, in the root's coordinates. */
+    var origin by mutableStateOf(Offset.Zero)
+        internal set
+
+    private var recordings = 0L
+
+    /** Moves on with every Pixelfall picture recorded. */
+    private var picture by mutableLongStateOf(0L)
+
+    internal fun recorded() {
+        if (!ready) ready = true
+        picture = ++recordings
+    }
+
     /** Draws the recorded background, if any. Called from the glass recording's floor. */
     fun drawInto(scope: ContentDrawScope) {
         if (ready) with(scope) { drawLayer(graphicsLayer) }
+    }
+
+    /**
+     * Draws the Pixelfall where it lies on screen, for something on the page to show a part of it.
+     * Reading [picture] is what has that drawer draw again with each new one: left to the layer
+     * alone, a drawer that keeps its own off-screen layer can go on showing an old picture.
+     */
+    fun drawWhereItLies(scope: DrawScope) {
+        if (picture > 0L && ready) {
+            with(scope) { translate(origin.x, origin.y) { drawLayer(graphicsLayer) } }
+        }
     }
 }
 
 /** Provided by the style host while the style is on; null otherwise (so nothing is ever drawn when off). */
 val LocalViolenceBackground = staticCompositionLocalOf<ViolenceBackgroundHolder?> { null }
 
-/** True when the style is on and a background is chosen: screens must then let it show through. */
-fun StyleState.showsBackground(): Boolean = enabled && background != StyleBackground.OFF
+/** True when Pixelfall is active or Violence Style shows a background: screens must let it show through. */
+fun StyleState.showsBackground(): Boolean = pixelfall || (enabled && background != StyleBackground.OFF)
 
 /**
  * The one helper for "opaque page background becomes see-through": the original `background(color)`
@@ -82,9 +109,26 @@ fun ViolenceBackground() {
     val visualsSuspended by com.music.violence.ui.performance.BackgroundVisualsController.isSuspended.collectAsStateWithLifecycle()
     val playerOpen by ViolenceStyleSong.playerOpen.collectAsStateWithLifecycle()
     val light = LocalViolenceLight.current
+    DisposableEffect(holder) { onDispose { holder.ready = false } }
+    val pixelfall = LocalViolencePixelfall.current
+    if (pixelfall != null) {
+        val layout = if (light) PixelfallLayout.PAGE_LIGHT else PixelfallLayout.PAGE
+        val pageRunning = pixelfall.running && foreground && !playerOpen && pixelfall.motion != StyleMotion.OFF && !visualsSuspended
+        PixelfallSurface(
+            palette = pixelfall.palette,
+            layout = layout,
+            motion = pixelfall.motion,
+            intensity = pixelfall.intensity,
+            running = pageRunning,
+            playing = pixelfall.playing,
+            modifier = Modifier.fillMaxSize().onGloballyPositioned { holder.origin = it.positionInRoot() },
+            record = holder.graphicsLayer,
+            onRecorded = holder::recorded,
+        )
+        return
+    }
     val running = StyleCapabilityRules.backgroundClockMayRun(style, foreground, playerOpen) && !visualsSuspended
     val time = rememberBackgroundClock(running)
-
     val glow = tokens.glowColor
     // Quantised: the guard runs when the colour has moved visibly, not on every frame of a crossfade.
     val guardKey = glow and 0xF8F8F8
@@ -112,8 +156,6 @@ fun ViolenceBackground() {
         unit = unit,
     )
     val blobs = remember { FloatArray(BackgroundGeometry.MAX_BLOBS * BackgroundGeometry.STRIDE) }
-
-    DisposableEffect(holder) { onDispose { holder.ready = false } }
 
     Box(
         Modifier
@@ -240,8 +282,9 @@ internal fun DrawScope.drawViolenceGlow(
 }
 
 /**
- * The background clock, in nanoseconds of elapsed animation time. Ticks at 30 fps while [running]; steps down to 20,
- * 10 fps and then stops if the real tick interval overruns the intended one (the device cannot hold it).
+ * The background clock, in nanoseconds of elapsed animation time. Ticks at 20 fps while [running] — the glow drifts
+ * over half a minute, so a faster clock only costs battery, and every tick also redraws the glass over it; steps
+ * down to 10 fps and then stops if the real tick interval overruns the intended one (the device cannot hold it).
  * Pausing preserves the accumulated animation time, resuming without teleportation when unpaused.
  */
 @Composable
@@ -249,7 +292,7 @@ private fun rememberBackgroundClock(running: Boolean): State<Long> {
     val time = remember { mutableLongStateOf(0L) }
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        var level = 0
+        var level = BACKGROUND_CLOCK_LEVEL
         var last = 0L
         var sum = 0L
         var count = 0
@@ -295,6 +338,9 @@ internal fun computeClockTick(
 }
 
 private const val TICK_TOLERANCE_NANOS = 4_000_000L
+
+/** Where the background clock starts on [StyleFrameThrottle]'s ladder: 20 ticks a second. */
+private const val BACKGROUND_CLOCK_LEVEL = 1
 
 /** How strong the light version's glows are against the dark version's guarded ones. */
 private const val LIGHT_GLOW_SCALE = 0.62f

@@ -954,11 +954,17 @@ object YtMusicRepository {
      */
     const val PLAYLISTS_SHELF = "Playlists"
 
+    /** The library's artists, the ones its saved songs are by; the shelf an artist is pinned on. */
+    const val ARTISTS_SHELF = "Artists"
+
+    /** The channels the account subscribes to; the Library leaves this shelf out unless asked for. */
+    const val SUBSCRIPTIONS_SHELF = "Subscriptions"
+
     private val LIBRARY_FEEDS = listOf(
         PLAYLISTS_SHELF to LIBRARY_PLAYLISTS,
         "Albums" to "FEmusic_liked_albums",
-        "Artists" to "FEmusic_library_corpus_track_artists",
-        "Subscriptions" to "FEmusic_library_corpus_artists",
+        ARTISTS_SHELF to "FEmusic_library_corpus_track_artists",
+        SUBSCRIPTIONS_SHELF to "FEmusic_library_corpus_artists",
         "Podcasts" to "FEmusic_library_non_music_audio_list",
     )
 

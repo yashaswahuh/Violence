@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,8 +30,11 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -50,7 +54,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import com.music.violence.ui.violencestyle.LocalDesktopAppStill
+import com.music.violence.ui.violencestyle.LocalDesktopBackgroundBackdrop
+import com.music.violence.ui.violencestyle.LocalDesktopChromaticAberration
+import com.music.violence.ui.violencestyle.LocalViolenceAccent
+import com.music.violence.ui.violencestyle.LocalViolenceStyle
+import com.music.violence.ui.violencestyle.desktopLiquidPill
+import com.music.violence.ui.violencestyle.isDesktopLiquidGlassActive
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,6 +108,8 @@ internal data class DesktopSongActions(
     val onSleepTimer: (Int?) -> Unit,
     val onSleepAfterTrack: () -> Unit,
     val onShare: (Song) -> Unit,
+    val onPreviewBestPart: ((Song) -> Unit)? = null,
+    val previewingVideoId: String? = null,
 )
 
 /**
@@ -194,6 +208,8 @@ internal fun DesktopSongMenuFor(
      */
     lyricsOffsetMs: Int = 0,
     onSetLyricsOffset: ((Int) -> Unit)? = null,
+    onJumpToBestPart: (() -> Unit)? = null,
+    bestPartStartMs: Long? = null,
 ) {
     val close = onDismiss
     DesktopSongMenu(
@@ -238,6 +254,10 @@ internal fun DesktopSongMenuFor(
         onSearchLyrics = onSearchLyrics,
         lyricsOffsetMs = lyricsOffsetMs,
         onSetLyricsOffset = onSetLyricsOffset,
+        onPreviewBestPart = actions.onPreviewBestPart?.let { cb -> { cb(song); close() } },
+        isPreviewingBestPart = actions.previewingVideoId == song.videoId,
+        onJumpToBestPart = onJumpToBestPart?.let { { it(); close() } },
+        bestPartStartMs = bestPartStartMs,
         onDismiss = close,
     )
 }
@@ -286,6 +306,10 @@ internal fun DesktopSongMenu(
     /** The player's lyrics offset and its setter; a null setter hides the "Lyrics offset" row. */
     lyricsOffsetMs: Int = 0,
     onSetLyricsOffset: ((Int) -> Unit)? = null,
+    onPreviewBestPart: (() -> Unit)? = null,
+    isPreviewingBestPart: Boolean = false,
+    onJumpToBestPart: (() -> Unit)? = null,
+    bestPartStartMs: Long? = null,
     onDismiss: () -> Unit,
 ) {
     var pickingSleepTimer by remember { mutableStateOf(false) }
@@ -434,6 +458,33 @@ internal fun DesktopSongMenu(
         DesktopMenuRow(Icons.Rounded.Radio, DesktopStrings["start_radio", "Start radio"], onClick = onStartRadio)
         DesktopMenuRow(Icons.AutoMirrored.Rounded.PlaylistPlay, DesktopStrings["play_next", "Play next"], onClick = onPlayNext)
         DesktopMenuRow(Icons.AutoMirrored.Rounded.QueueMusic, DesktopStrings["add_to_queue", "Add to queue"], onClick = onAddToQueue)
+        if (onJumpToBestPart != null || onPreviewBestPart != null) {
+            DesktopMenuDivider()
+            onJumpToBestPart?.let { jump ->
+                val startLabel = bestPartStartMs?.let { ms ->
+                    val secs = (ms / 1_000L).coerceAtLeast(0L)
+                    "${secs / 60}:${(secs % 60).toString().padStart(2, '0')}"
+                }.orEmpty()
+                DesktopMenuRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    label = DesktopStrings["best_part_jump", "Jump to Best Part"],
+                    value = startLabel,
+                    onClick = jump,
+                )
+            }
+            onPreviewBestPart?.let { preview ->
+                DesktopMenuRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    label = if (isPreviewingBestPart) {
+                        DesktopStrings["stop_best_part_preview", "Stop Best Part preview"]
+                    } else {
+                        DesktopStrings["preview_best_part", "Preview Best Part"]
+                    },
+                    tint = if (isPreviewingBestPart) DesktopAccent else null,
+                    onClick = preview,
+                )
+            }
+        }
         // What the player's content column shows, and the ways of reading the
         // lyrics: one row switches the column between the sheet and the queue,
         // named for whichever is not on screen; the translation the overflow used
@@ -621,20 +672,69 @@ private const val LYRICS_OFFSET_STEP_MS = 100
 private const val MIN_LYRICS_OFFSET_MS = -5_000
 private const val MAX_LYRICS_OFFSET_MS = 5_000
 
-/** The panel a menu is drawn in: a floating card in the app's own glass. */
+/** Liquid-glass dropdown menu matching [DesktopSongMenu]'s surface optics. */
 @Composable
-private fun DesktopMenuSurface(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun DesktopGlassDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    if (expanded) {
+        DesktopMenuSurface(onDismiss = onDismissRequest, content = content)
+    }
+}
+
+/** The panel a menu is drawn in: a floating card in the app's own crystal-clear Liquid Glass. */
+@Composable
+internal fun DesktopMenuSurface(
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val still = LocalDesktopAppStill.current
+    val liveBg = LocalDesktopBackgroundBackdrop.current
+    DisposableEffect(still) {
+        still?.acquire()
+        onDispose { still?.release() }
+    }
     Popup(
         popupPositionProvider = remember { DesktopMenuPosition() },
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        val shape = RoundedCornerShape(12.dp)
+        val shape = RoundedCornerShape(18.dp)
+        val style = LocalViolenceStyle.current
+        val tokens = LocalViolenceAccent.current
+        // Use the captured window still once ready, falling back to live Pixelfall backdrop on frame 0
+        // so the menu never flashes solid black while the async snapshot completes.
+        val menuBackdrop = when {
+            still != null && still.backdrop.hasStill -> still.backdrop
+            liveBg != null -> liveBg
+            else -> still?.backdrop
+        }
+        val glassTint = if ((style.enabled || style.pixelfall) && !tokens.neutral) {
+            Color(tokens.accentSoft).copy(alpha = 0.26f)
+        } else {
+            Color(0x3812131B)
+        }
+        val cardModifier = if (menuBackdrop != null && isDesktopLiquidGlassActive()) {
+            Modifier.desktopLiquidPill(
+                shape = shape,
+                backdrop = menuBackdrop,
+                surfaceTint = glassTint,
+                blurRadius = 10.dp,
+                refractionHeight = 14.dp,
+                refractionAmount = 22.dp,
+                chromaticAberration = LocalDesktopChromaticAberration.current,
+                interactive = false,
+                withShadow = true,
+            )
+        } else {
+            Modifier.desktopCard(shape, withShadow = true)
+        }
         Column(
             Modifier
-                .widthIn(min = 232.dp, max = 300.dp)
-                .clip(shape)
-                .desktopCard(shape)
+                .widthIn(min = 216.dp, max = 300.dp)
+                .then(cardModifier)
                 .padding(vertical = 6.dp)
                 // A menu with every optional row on it is taller than a small window; capped and
                 // scrolled rather than run off the screen.
@@ -705,7 +805,7 @@ private fun DesktopMenuHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun DesktopMenuDivider() {
+internal fun DesktopMenuDivider() {
     HorizontalDivider(
         Modifier.padding(vertical = 5.dp),
         thickness = 0.5.dp,
@@ -715,8 +815,8 @@ private fun DesktopMenuDivider() {
 
 /** One menu row. */
 @Composable
-private fun DesktopMenuRow(
-    icon: ImageVector,
+internal fun DesktopMenuRow(
+    icon: ImageVector?,
     label: String,
     tint: Color? = null,
     value: String = "",
@@ -741,15 +841,16 @@ private fun DesktopMenuRow(
     ) {
         if (busy) {
             CircularProgressIndicator(Modifier.size(15.dp), color = DesktopAccent, strokeWidth = 2.dp)
-        } else {
+            Spacer(Modifier.width(11.dp))
+        } else if (icon != null) {
             Icon(
                 icon,
                 null,
                 tint = tint ?: if (enabled) Color.White.copy(alpha = 0.82f) else DesktopSecondary,
                 modifier = Modifier.size(16.dp),
             )
+            Spacer(Modifier.width(11.dp))
         }
-        Spacer(Modifier.width(11.dp))
         Text(
             label,
             Modifier.weight(1f),
@@ -791,6 +892,225 @@ internal fun DesktopMoreButton(onClick: () -> Unit, modifier: Modifier = Modifie
                         .clip(RoundedCornerShape(2.dp))
                         .background(Color.White.copy(alpha = 0.75f)),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Floating glass card shown while [DesktopBestPartPreviewer] auditions a track's Best Part.
+ */
+@Composable
+internal fun DesktopBestPartPreviewPopup(
+    state: DesktopBestPartPreviewState?,
+    onPlayFull: (Song) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val active = state ?: return
+    val shape = RoundedCornerShape(22.dp)
+    val still = LocalDesktopAppStill.current
+    val liveBg = LocalDesktopBackgroundBackdrop.current
+    val backdrop = when {
+        still != null && still.backdrop.hasStill -> still.backdrop
+        liveBg != null -> liveBg
+        else -> still?.backdrop
+    }
+    val cardModifier = if (backdrop != null && isDesktopLiquidGlassActive()) {
+        Modifier.desktopLiquidPill(
+            shape = shape,
+            backdrop = backdrop,
+            surfaceTint = Color(0x5212131B),
+            blurRadius = 12.dp,
+            refractionHeight = 14.dp,
+            refractionAmount = 22.dp,
+            chromaticAberration = LocalDesktopChromaticAberration.current,
+            interactive = false,
+            withShadow = true,
+        )
+    } else {
+        Modifier.desktopCard(shape, withShadow = true)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.42f))
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(320.dp)
+                .then(cardModifier)
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                    onClick = {},
+                )
+                .padding(18.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    val secs = (active.startMs / 1000L).coerceAtLeast(0L)
+                    val startLabel = "${secs / 60}:${(secs % 60).toString().padStart(2, '0')}"
+                    Text(
+                        text = "${DesktopStrings["best_part", "Best Part"]} · $startLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.92f),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = DesktopStrings["close", "Close"],
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DesktopArtwork(
+                        url = active.song.thumbnailUrl,
+                        modifier = Modifier.fillMaxSize(),
+                        px = 128,
+                    )
+                    if (active.loading) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = active.song.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = active.song.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.18f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(active.progress.coerceIn(0f, 1f))
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.92f)),
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable { onPlayFull(active.song) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = DesktopStrings["best_part_play_full", "Play Full"],
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = DesktopStrings["stop", "Stop"],
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                }
             }
         }
     }

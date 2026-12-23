@@ -994,10 +994,6 @@ object SourceResolver {
                 } else {
                     withTimeoutOrNull(remainingMs(until)) { awaiting() } ?: break
                 }
-                // Anything that crossed the line while that one was being waited
-                // on is already sitting there. Folding those in costs no time at
-                // all and is what lets rank break a tie between two sources that
-                // both answered quickly.
                 val ready = listOf(first) + running.filter { it !== first && it.isCompleted }
                 running -= ready.toSet()
                 for (done in ready) {
@@ -1009,11 +1005,6 @@ object SourceResolver {
                         (!isBetter(held.second.format, stream.format) && rank.getValue(source) < rank.getValue(held.first))
                     if (wins) best = source to stream
                 }
-                // Playback needs the first usable answer so sound can start.
-                // An upgrade is different: it runs while audio is already
-                // playing, and its caller explicitly requested every source's
-                // patient result. Let every source finish so a fast lower tier
-                // cannot cancel a later, better rendition.
                 if (best != null && !waitForAll) break
             }
         } finally {

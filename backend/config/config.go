@@ -50,6 +50,13 @@ func getBool(key string, fallback bool) bool {
 	return parsed
 }
 
+func getListenHost(key, fallback string) string {
+	if host := strings.TrimSpace(os.Getenv(key)); host != "" {
+		return host
+	}
+	return fallback
+}
+
 func getOrigin(key string) string {
 	val := strings.TrimRight(strings.TrimSpace(os.Getenv(key)), "/")
 	if val == "" {
@@ -108,7 +115,19 @@ var (
 	AllowedOrigins       = getCSV("JAM_ALLOWED_ORIGINS", defaultAllowedOrigins)
 	TrustProxy           = getBool("JAM_TRUST_PROXY", false)
 	PublicOrigin         = getOrigin("JAM_PUBLIC_ORIGIN")
+	// Online friends are on hold, so the server has no friends API unless this is switched on.
+	FriendsEnabled              = getBool("JAM_FRIENDS_ENABLED", false)
+	// Online friends need DATABASE_URL (a Postgres connection string, read in main and never
+	// logged). JAM_FRIENDS_IN_MEMORY offers them without one, for development.
+	FriendsInMemory             = getBool("JAM_FRIENDS_IN_MEMORY", false)
+	MaxFriendAccounts           = getInt("JAM_FRIENDS_MAX_ACCOUNTS", 5000)
+	// FriendsMonthlyMB stops online friends for the rest of the month once their answers have
+	// sent this many megabytes, so they cannot use up a free host's bandwidth and stop Jam.
+	// 0 means no limit.
+	FriendsMonthlyMB            = getInt("JAM_FRIENDS_MONTHLY_MB", 0)
+	FriendRegisterRatePerMinute = getInt("JAM_FRIENDS_REGISTER_RATE_PER_MINUTE", 5)
 	Port                 = getInt("PORT", 8000)
+	ListenHost           = getListenHost("JAM_LISTEN_HOST", "0.0.0.0") // 127.0.0.1 behind a proxy on the same machine
 )
 
 // Open-app heartbeats. The interval is handed back on every ping, so it can be

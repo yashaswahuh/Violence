@@ -27,6 +27,16 @@
     public static int println(...);
 }
 
+# Strip Compose debug-tooling source info and trace markers in release builds:
+# removes thousands of per-recomposition string/marker calls and shrinks DEX.
+-assumenosideeffects class androidx.compose.runtime.ComposerKt {
+    public static void sourceInformation(androidx.compose.runtime.Composer, java.lang.String);
+    public static void sourceInformationMarkerStart(androidx.compose.runtime.Composer, int, java.lang.String);
+    public static void sourceInformationMarkerEnd(androidx.compose.runtime.Composer);
+    public static void traceEventStart(int, int, int, java.lang.String);
+    public static void traceEventEnd();
+}
+
 # ---- Script engines and extractors ------------------------------------------
 # Rhino compiles and runs YouTube's player JavaScript and binds Java classes into
 # it reflectively; NewPipe and InnerTubeX drive it and parse with nanojson/jsoup.

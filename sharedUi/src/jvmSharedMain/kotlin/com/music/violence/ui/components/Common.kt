@@ -4,6 +4,8 @@ import androidx.compose.ui.layout.ContentScale
 import com.music.violence.ui.LocalPullToRefreshEnabled
 import com.music.violence.ui.AppUiHost
 import com.music.violence.ui.AppUi
+import com.music.violence.ui.effects.LocalUiEffects
+import com.music.violence.ui.effects.animatedListItem
 import com.music.violence.sharedui.resources.*
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -358,7 +360,7 @@ fun SongRow(
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
-        modifier = modifier,
+        modifier = modifier.animatedListItem(enabled = LocalUiEffects.current.animatedList),
     ) {
         SongRowContent(
             song = song,
@@ -896,17 +898,9 @@ fun SignInBanner(
             .clip(RoundedCornerShape(22.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onSignIn),
     ) {
-        // A card is a few hundred dp the reader is looking straight at, which
-        // is the case the mesh lets keep moving — see its `continuous` note.
-        MeshGradientBackground(
-            palette = cyclingMeshPalette(WelcomeMeshPalettes, running = motion),
-            modifier = Modifier.matchParentSize(),
-            continuous = true,
-            paused = !motion,
-            driftMillis = 6_000,
-            blurRadius = 36.dp,
-            colorFadeMillis = MESH_CYCLE_MILLIS,
-        )
+        // The same sunlit sea as the welcome pages, so the invitation looks like the one made on
+        // the first night; it holds still while the list scrolls or the player is up.
+        SparklingOcean(modifier = Modifier.matchParentSize(), motion = motion, shade = 0.32f, glitter = 0.8f)
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)) {
             Text(
                 text = stringResource(Res.string.sign_in_youtube_music),
@@ -998,6 +992,10 @@ fun PillTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
+    LocalSharedWidgetSkin.current?.let { skin ->
+        skin.TextField(value, onValueChange, placeholder, modifier, enabled, isPassword, keyboardOptions, keyboardActions)
+        return
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()

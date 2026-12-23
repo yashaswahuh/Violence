@@ -1,5 +1,7 @@
 package com.music.violence.playback
 
+import com.music.violence.ui.eglass.GlassToastType
+import com.music.violence.ui.eglass.AppToast
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -127,6 +129,7 @@ import com.music.violence.data.TrackLog
 import com.music.violence.data.discord.DiscordRPC
 import com.music.violence.data.discord.discordAudioQualityLine
 import com.music.violence.data.innertube.PlaybackTracker
+import com.music.violence.data.friends.FriendsOnline
 import com.music.violence.data.stats.ListeningRecorder
 import com.music.violence.data.innertube.PlayerClient
 import com.music.violence.data.innertube.StreamResolver
@@ -758,7 +761,7 @@ class PlaybackService : MediaLibraryService() {
         scope = scope,
         localPlayer = { player },
         resolve = ::resolveForCast,
-        say = { message -> Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show() },
+        say = { message -> AppToast.show(applicationContext, message, Toast.LENGTH_SHORT) },
     )
 
     /**
@@ -823,14 +826,14 @@ class PlaybackService : MediaLibraryService() {
      * that is now much closer than it was. Turning repeat on and back off
      * should leave the queue where it found it.
      */
-    private var repeatAllStash: List<MediaItem> = emptyList()
+    private var loopStash: List<MediaItem> = emptyList()
 
     /**
-     * The track that was playing when [repeatAllStash] was taken. The stash
+     * The track that was playing when [loopStash] was taken. The stash
      * describes what came after *that* track, so it is only put back if the
      * queue has not moved on in the meantime.
      */
-    private var repeatAllStashSeed: String? = null
+    private var loopStashSeed: String? = null
 
     /**
      * The last repeat mode seen, so [onRepeatModeChanged] can tell which
@@ -1041,11 +1044,12 @@ class PlaybackService : MediaLibraryService() {
             player?.let { WearBridge.republish(this@PlaybackService, it) }
             // Repeat-one makes the "next" track this one again.
             player?.let { activeLoudness().nextMediaId = nextMediaIdOf(it) }
-            // Repeat-all loops the queue as it stands; AutoPlay's tracks are the
-            // opposite of that — an endless supply of new ones — so they come
-            // back out first, and native REPEAT_MODE_ALL then wraps a plain
-            // queue exactly as it should. [loadAutoplayForCurrentTrack] leaves
-            // it alone for as long as repeat-all stays on.
+            // A loop, of the queue or of one song, plays what is already there;
+            // AutoPlay's tracks are the opposite of that — an endless supply of
+            // new ones — so they come back out first, and native REPEAT_MODE_ALL
+            // then wraps a plain queue exactly as it should.
+            // [loadAutoplayForCurrentTrack] leaves the queue alone for as long
+            // as either loop stays on.
             //
             // Done here rather than in the UI that used to do it because this is
             // the only place that sees the *previous* mode, and taking the
@@ -1053,17 +1057,19 @@ class PlaybackService : MediaLibraryService() {
             // the loop ends, or a listener who cycles repeat on and straight
             // back off is left with a queue that simply stops after the playing
             // track.
-            when {
-                repeatMode == Player.REPEAT_MODE_ALL -> {
-                    stashAutoplayTracks()
-                    // A bounded context may retain physical history before its
-                    // final current item. Materialise the logical next cycle
-                    // before native repeat-all can wrap into that history.
-                    // The scheduler defers this append while crossfade owns
-                    // the players and applies it at settlement.
-                    if (boundedContextWindow != null) scheduleBoundedContextTopUp()
-                }
-                previous == Player.REPEAT_MODE_ALL -> restoreAutoplayTracks()
+            val looping = repeatMode != Player.REPEAT_MODE_OFF
+            val wasLooping = previous != Player.REPEAT_MODE_OFF
+            // Only on the way in and out: a step from one loop to the other
+            // leaves alone whatever was queued during it.
+            if (looping && !wasLooping) stashAutoplayTracks()
+            if (!looping && wasLooping) restoreAutoplayTracks()
+            // A bounded context may retain physical history before its final
+            // current item. Materialise the logical next cycle before native
+            // repeat-all can wrap into that history. The scheduler defers this
+            // append while crossfade owns the players and applies it at
+            // settlement.
+            if (repeatMode == Player.REPEAT_MODE_ALL && boundedContextWindow != null) {
+                scheduleBoundedContextTopUp()
             }
             // Turning repeat-all back off can leave the current item at the end
             // of the queue, which is the same trigger as a normal transition.
@@ -2791,7 +2797,7 @@ class PlaybackService : MediaLibraryService() {
             selectedIndex = selectedIndex,
             queueWindow = window,
             preservedUserQueue = userQueue,
-            existingAutoplay = if (repeatAll) emptyList() else autoplay,
+            existingAutoplay = if (exoPlayer.repeatMode != Player.REPEAT_MODE_OFF) emptyList() else autoplay,
             repeatAll = repeatAll,
         )
 
@@ -3052,8 +3058,8 @@ class PlaybackService : MediaLibraryService() {
             // Switching AutoPlay off is the listener saying they don't want
             // those tracks; leaving a stash behind would put them back the next
             // time repeat-all ended.
-            repeatAllStash = emptyList()
-            repeatAllStashSeed = null
+            loopStash = emptyList()
+            loopStashSeed = null
         }
         refreshCustomLayouts()
     }
@@ -3069,7 +3075,7 @@ class PlaybackService : MediaLibraryService() {
         val exoPlayer = player ?: return
         val party = ListenTogether.state.value
         if (!autoplayEnabled(party) ||
-            exoPlayer.repeatMode == Player.REPEAT_MODE_ALL ||
+            exoPlayer.repeatMode != Player.REPEAT_MODE_OFF ||
             (party.inParty && autoplaySupplierId(party) != party.you?.memberId)
         ) {
             return
@@ -3101,7 +3107,7 @@ class PlaybackService : MediaLibraryService() {
                 val activePlayer = player ?: return@launch
                 val activeParty = ListenTogether.state.value
                 if (!autoplayEnabled(activeParty) ||
-                    activePlayer.repeatMode == Player.REPEAT_MODE_ALL ||
+                    activePlayer.repeatMode != Player.REPEAT_MODE_OFF ||
                     activePlayer.currentMediaItem?.mediaId != current.videoId ||
                     (activeParty.inParty && autoplaySupplierId(activeParty) != activeParty.you?.memberId)
                 ) {
@@ -3133,7 +3139,7 @@ class PlaybackService : MediaLibraryService() {
                 val latestPlayer = player ?: return@launch
                 val latestParty = ListenTogether.state.value
                 if (!autoplayEnabled(latestParty) ||
-                    latestPlayer.repeatMode == Player.REPEAT_MODE_ALL ||
+                    latestPlayer.repeatMode != Player.REPEAT_MODE_OFF ||
                     latestPlayer.currentMediaItem?.mediaId != current.videoId ||
                     (latestParty.inParty && autoplaySupplierId(latestParty) != latestParty.you?.memberId)
                 ) {
@@ -3260,13 +3266,13 @@ class PlaybackService : MediaLibraryService() {
         autoplayAheadSeen = aheadNow
         if (!autoplayQueueNeedsRefresh(
                 enabled = autoplayEnabled(ListenTogether.state.value),
-                repeatAll = exoPlayer.repeatMode == Player.REPEAT_MODE_ALL,
+                looping = exoPlayer.repeatMode != Player.REPEAT_MODE_OFF,
                 currentIndex = exoPlayer.currentMediaItemIndex,
                 itemCount = exoPlayer.mediaItemCount,
                 loadInProgress = autoplayLoadJob?.isActive == true,
             ) && !(tailShrank && aheadNow < MAX_QUEUED_AUTOPLAY &&
                 autoplayEnabled(ListenTogether.state.value) &&
-                exoPlayer.repeatMode != Player.REPEAT_MODE_ALL &&
+                exoPlayer.repeatMode == Player.REPEAT_MODE_OFF &&
                 autoplayLoadJob?.isActive != true)
         ) {
             return
@@ -3320,11 +3326,11 @@ class PlaybackService : MediaLibraryService() {
         // OFF -> ALL -> ONE -> OFF sets the mode three times, and the second
         // and third of those must not overwrite a full stash with the empty
         // queue tail the first one left behind.
-        if (repeatAllStash.isNotEmpty()) return
+        if (loopStash.isNotEmpty()) return
         val dropped = dropAutoplayTracksFromQueue()
         if (dropped.isEmpty()) return
-        repeatAllStash = dropped
-        repeatAllStashSeed = exoPlayer.currentMediaItem?.mediaId
+        loopStash = dropped
+        loopStashSeed = exoPlayer.currentMediaItem?.mediaId
     }
 
     /**
@@ -3337,10 +3343,10 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun restoreAutoplayTracks() {
         val exoPlayer = player ?: return
-        val stashed = repeatAllStash
-        val seed = repeatAllStashSeed
-        repeatAllStash = emptyList()
-        repeatAllStashSeed = null
+        val stashed = loopStash
+        val seed = loopStashSeed
+        loopStash = emptyList()
+        loopStashSeed = null
         // The seed is stale now either way, so the queue can be topped up again
         // for this track — without this the guard in [loadAutoplayForCurrentTrack]
         // reads a track it has already loaded for and returns, which is how a
@@ -3590,6 +3596,7 @@ class PlaybackService : MediaLibraryService() {
         val song = exoPlayer.currentMediaItem?.toSong()
         val durationMs = durationNow(exoPlayer).takeIf { it > 0 }
         scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
+        FriendsOnline.onPlayback(song, isPlaying, positionNow(exoPlayer), durationMs)
 
         // The listening record has to be told a pause happened, not merely
         // stop being told about play: its sampler measures the gap between
@@ -3833,6 +3840,7 @@ class PlaybackService : MediaLibraryService() {
         // draws itself. Only a track change needs a new presence; the countdown
         // in between is Discord's own arithmetic.
         if (audible) pushDiscordPresence(exoPlayer)
+        if (audible) FriendsOnline.onPlayback(newSong, true, 0L, durationMs)
 
         // "Sleep after this song": the queue moving on by itself is the
         // moment the track the user meant has finished. REPEAT counts
@@ -4177,11 +4185,12 @@ class PlaybackService : MediaLibraryService() {
                 val stalled = withContext(Dispatchers.Main) { partySync?.onTrackUnplayable(mediaId) }
                 if (stalled != null) {
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(
+                        AppToast.show(
                             applicationContext,
                             getString(R.string.listen_together_track_unavailable, stalled.title.ifBlank { stalled.videoId }),
                             Toast.LENGTH_LONG,
-                        ).show()
+                            type = GlassToastType.Error,
+                        )
                     }
                     return@launch
                 }
@@ -6162,8 +6171,8 @@ class PlaybackService : MediaLibraryService() {
         autoplayLoadJob?.cancel()
         autoplayLoadJob = null
         autoplaySeed = null
-        repeatAllStash = emptyList()
-        repeatAllStashSeed = null
+        loopStash = emptyList()
+        loopStashSeed = null
         sessionSongHistory.clear()
         persistedQueueStart = 0
         LastPlayed.clearImmediately()
@@ -6843,6 +6852,8 @@ class PlaybackService : MediaLibraryService() {
      * API. This does not bypass the system USB driver: it intentionally lets
      * Android negotiate only formats the connected DAC actually advertises.
      */
+    private var lastAppliedProfileDevice: String? = null
+
     private fun applyOutputRoute() {
         val manager = audioManager ?: return
         val usb = preferredUsbDevice()
@@ -6852,6 +6863,11 @@ class PlaybackService : MediaLibraryService() {
 
         val activeDevice = resolveActiveOutputDevice()
         val routeKind = resolveActiveRouteKind(activeDevice)
+        val activeName = activeDevice?.productName?.toString()?.trim().orEmpty()
+        if (activeName != lastAppliedProfileDevice) {
+            lastAppliedProfileDevice = activeName
+            com.music.violence.data.settings.DeviceAudioProfiles.applyForDevice(activeName)
+        }
 
         val format = currentAudioInputFormat
         val measured by lazy(LazyThreadSafetyMode.NONE) { format?.measure() }
@@ -7304,15 +7320,6 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun applyAutoEq() {
-        if (com.music.violence.playback.autoeq.AutoEqDatabase.streamProvider == null) {
-            com.music.violence.playback.autoeq.AutoEqDatabase.streamProvider = {
-                try {
-                    assets.open("autoeq/autoeq_database.json.gz")
-                } catch (_: Throwable) {
-                    null
-                }
-            }
-        }
         val enabled = AppSettings.autoEqEnabled.value
         val model = AppSettings.autoEqSelectedModel.value
         val source = AppSettings.autoEqSelectedSource.value
@@ -7838,6 +7845,7 @@ class PlaybackService : MediaLibraryService() {
         // Last chance to get the current track's minutes onto disk: the scope is
         // cancelled a few lines down and the sampler goes with it.
         ListeningRecorder.onStopped()
+        FriendsOnline.onPlayback(null, false, 0L, null)
         // Discord, on the same terms as the ListenBrainz submit above: the
         // service scope is cancelled a few lines down, and a presence left up
         // would advertise a track that stopped when the process did — until

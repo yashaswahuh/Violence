@@ -1,5 +1,6 @@
 package com.music.violence.desktop
 
+import com.music.violence.playback.SingModeState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -160,4 +161,64 @@ class DesktopSilenceSkipperTest {
     }
 
     private fun quiet(seconds: Double) = FloatArray((rate * seconds).toInt() * channels)
+}
+
+class DesktopVocalDuckProcessorTest {
+
+    private val rate = 48_000
+
+    @Test
+    fun `bypasses byte-identically when sing mode is disabled`() {
+        val prevEnabled = SingModeState.enabled.value
+        val prevLevel = SingModeState.vocalLevel.value
+        try {
+            SingModeState.setEnabled(false)
+            SingModeState.setVocalLevel(SingModeState.DEFAULT_VOCAL_LEVEL)
+            val processor = DesktopVocalDuckProcessor().apply { configure(2, rate) }
+            val samples = FloatArray(512 * 2) { sin(it * 0.05).toFloat() * 0.4f }
+            val expected = samples.copyOf()
+
+            processor.process(samples, samples.size)
+
+            assertTrue(samples.contentEquals(expected))
+        } finally {
+            SingModeState.setEnabled(prevEnabled)
+            SingModeState.setVocalLevel(prevLevel)
+        }
+    }
+
+    @Test
+    fun `ducks center vocal band while preserving stereo side signal when enabled`() {
+        val prevEnabled = SingModeState.enabled.value
+        val prevLevel = SingModeState.vocalLevel.value
+        try {
+            SingModeState.setEnabled(true)
+            SingModeState.setVocalLevel(0.0f)
+            val processor = DesktopVocalDuckProcessor().apply { configure(2, rate) }
+            val frames = 2048
+            val samples = FloatArray(frames * 2)
+            for (f in 0 until frames) {
+                val mid = 0.5f * sin(2.0 * PI * 1000.0 * f / rate).toFloat()
+                val side = 0.2f * sin(2.0 * PI * 300.0 * f / rate).toFloat()
+                samples[f * 2] = mid + side
+                samples[f * 2 + 1] = mid - side
+            }
+
+            processor.process(samples, samples.size)
+
+            var midPeak = 0f
+            var sidePeak = 0f
+            for (f in 1500 until frames) {
+                val l = samples[f * 2]
+                val r = samples[f * 2 + 1]
+                midPeak = maxOf(midPeak, abs(0.5f * (l + r)))
+                sidePeak = maxOf(sidePeak, abs(0.5f * (l - r)))
+            }
+            assertTrue(midPeak < 0.15f, "Expected center 1 kHz vocal to be attenuated, midPeak=$midPeak")
+            assertTrue(sidePeak > 0.15f, "Expected stereo side signal preserved, sidePeak=$sidePeak")
+        } finally {
+            SingModeState.setEnabled(prevEnabled)
+            SingModeState.setVocalLevel(prevLevel)
+        }
+    }
 }

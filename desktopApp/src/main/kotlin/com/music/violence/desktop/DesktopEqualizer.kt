@@ -4,6 +4,7 @@ import com.music.violence.playback.EqCurve
 import com.music.violence.playback.EqLayout
 import com.music.violence.playback.FilterKind
 import com.music.violence.playback.PeakLimiter
+import com.music.violence.playback.audio.NativeAudioDsp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -44,6 +45,10 @@ internal class DesktopEqualizer {
     @Volatile
     private var target: Tuning = Tuning.OFF
 
+    @Volatile
+    private var nativeHandle: Long = 0L
+    private var appliedTarget: Tuning? = null
+
     private var channels = 0
     private var sampleRate = 0
 
@@ -80,11 +85,26 @@ internal class DesktopEqualizer {
         target = if (enabled) Tuning(curve, balance.coerceIn(-1f, 1f)) else Tuning.OFF
     }
 
+    private fun syncNativeTarget(h: Long, tuning: Tuning) {
+        if (tuning === appliedTarget) return
+        NativeAudioDsp.eqSetTarget(h, tuning.curve.gainsDb, tuning.curve.qs, tuning.curve.preampDb, tuning.balance)
+        appliedTarget = tuning
+    }
+
     /** Sizes the state for a stream. Snaps rather than glides: there is nothing to be continuous with. */
     fun configure(channels: Int, sampleRate: Int) {
         if (channels == this.channels && sampleRate == this.sampleRate) return
         this.channels = channels.coerceAtLeast(1)
         this.sampleRate = sampleRate
+        if (nativeHandle == 0L && NativeAudioDsp.available) {
+            nativeHandle = NativeAudioDsp.eqCreate()
+        }
+        val h = nativeHandle
+        if (h != 0L) {
+            syncNativeTarget(h, target)
+            NativeAudioDsp.eqConfigure(h, this.sampleRate, this.channels)
+            return
+        }
         state = FloatArray(this.channels * EqLayout.SLOTS * 2)
         channelGain = FloatArray(this.channels) { 1f }
         running.fill(false)
@@ -94,6 +114,12 @@ internal class DesktopEqualizer {
 
     /** Forgets what the filters were ringing with, for a seek or a fresh source. */
     fun reset() {
+        val h = nativeHandle
+        if (h != 0L) {
+            syncNativeTarget(h, target)
+            NativeAudioDsp.eqFlush(h)
+            return
+        }
         state.fill(0f)
         running.fill(false)
         limiter.reset()
@@ -104,6 +130,12 @@ internal class DesktopEqualizer {
     fun process(block: FloatArray, count: Int) {
         if (count == 0 || channels == 0 || sampleRate == 0) return
         val tuning = target
+        val h = nativeHandle
+        if (h != 0L) {
+            syncNativeTarget(h, tuning)
+            NativeAudioDsp.eqProcessF32Limited(h, block, count / channels)
+            return
+        }
         // Flat *and* settled there: an equaliser that has just been switched off is still gliding
         // down, and cutting that glide short is the click it exists to avoid.
         if (isFlat(tuning) && isSettled(tuning)) {
@@ -144,6 +176,15 @@ internal class DesktopEqualizer {
             }
             flushDenormals(active)
             index = end
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    protected fun finalize() {
+        val h = nativeHandle
+        if (h != 0L) {
+            nativeHandle = 0L
+            NativeAudioDsp.eqDestroy(h)
         }
     }
 

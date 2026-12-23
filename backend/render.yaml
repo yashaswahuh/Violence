@@ -43,6 +43,16 @@ services:
       - key: JAM_TRUST_PROXY
         value: "true"
       # The open-app counter stays off. Do not set JAM_ENABLE_STATS.
+      # Online friends are on hold (see friends/README.md). To bring them back, uncomment:
+      # - key: JAM_FRIENDS_ENABLED
+      #   value: "true"
+      # A Postgres connection string from a host that keeps it (e.g. Neon). It holds a
+      # password, so it is typed into the dashboard and never written here.
+      # - key: DATABASE_URL
+      #   sync: false
+      # Keeps friends inside the free plan's 5 GB a month, leaving the rest for Jam.
+      # - key: JAM_FRIENDS_MONTHLY_MB
+      #   value: "2000"
       # Optional: the public https origin of this service (shown in invite links),
       # e.g. https://violence-jam.onrender.com . Set it in the dashboard.
       - key: JAM_PUBLIC_ORIGIN

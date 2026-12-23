@@ -65,12 +65,13 @@ fun autoplaySupplierId(party: ListenTogether.State): String? {
  */
 fun autoplayQueueNeedsRefresh(
     enabled: Boolean,
-    repeatAll: Boolean,
+    /** Either loop is on, of the queue or of one song. */
+    looping: Boolean,
     currentIndex: Int,
     itemCount: Int,
     loadInProgress: Boolean,
 ): Boolean = enabled &&
-    !repeatAll &&
+    !looping &&
     !loadInProgress &&
     currentIndex >= 0 &&
     currentIndex == itemCount - 1

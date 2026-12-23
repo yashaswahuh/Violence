@@ -65,6 +65,10 @@ fun PillSegmentedControl(
     enabled: Boolean = true,
 ) {
     if (options.isEmpty()) return
+    LocalSharedWidgetSkin.current?.let { skin ->
+        skin.SegmentedControl(options, selectedIndex, onSelect, modifier, enabled)
+        return
+    }
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val style = MaterialTheme.typography.labelMedium

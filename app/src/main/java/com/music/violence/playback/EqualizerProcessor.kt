@@ -7,6 +7,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.music.violence.playback.audio.AudioBlock
 import com.music.violence.playback.audio.FloatAudioProcessor
+import com.music.violence.playback.audio.NativeAudioDsp
 import com.music.violence.playback.audio.PcmBoundary
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -68,6 +69,10 @@ class EqualizerProcessor : BaseAudioProcessor() {
     @Volatile
     private var target: Tuning = Tuning.OFF
 
+    @Volatile
+    private var nativeHandle: Long = if (NativeAudioDsp.available) NativeAudioDsp.eqCreate() else 0L
+    private var appliedTarget: Tuning? = null
+
     private var channelCount = 0
     private var sampleRate = 0
 
@@ -122,12 +127,13 @@ class EqualizerProcessor : BaseAudioProcessor() {
     val isEnabled: Boolean
         get() = target !== Tuning.OFF
 
-    /**
-     * Configures the Float32 DSP engine for [sampleRate] and [channelCount].
-     */
-    fun configure(sampleRate: Int, channelCount: Int) {
-        this.sampleRate = sampleRate
-        this.channelCount = channelCount
+    private fun syncNativeTarget(h: Long, tuning: Tuning) {
+        if (tuning === appliedTarget) return
+        NativeAudioDsp.eqSetTarget(h, tuning.curve.gainsDb, tuning.curve.qs, tuning.curve.preampDb, tuning.balance)
+        appliedTarget = tuning
+    }
+
+    private fun ensureFallbackBuffers() {
         val requiredSize = channelCount * EqLayout.SLOTS * 2
         if (state.size != requiredSize) {
             state = FloatArray(requiredSize)
@@ -138,6 +144,21 @@ class EqualizerProcessor : BaseAudioProcessor() {
         if (frame.size != channelCount) {
             frame = FloatArray(channelCount)
         }
+    }
+
+    /**
+     * Configures the Float32 DSP engine for [sampleRate] and [channelCount].
+     */
+    fun configure(sampleRate: Int, channelCount: Int) {
+        this.sampleRate = sampleRate
+        this.channelCount = channelCount
+        val h = nativeHandle
+        if (h != 0L) {
+            syncNativeTarget(h, target)
+            NativeAudioDsp.eqConfigure(h, sampleRate, channelCount)
+            return
+        }
+        ensureFallbackBuffers()
         running.fill(false)
         limiter.configure(sampleRate)
         snapToTarget()
@@ -152,6 +173,12 @@ class EqualizerProcessor : BaseAudioProcessor() {
         if (frameCount == 0 || channelCount < 1 || sampleRate <= 0) return
 
         val tuning = target
+        val h = nativeHandle
+        if (h != 0L) {
+            syncNativeTarget(h, tuning)
+            isShaping = NativeAudioDsp.eqProcessF32(h, block.samples, frameCount)
+            return
+        }
         if (isFlat(tuning) && isSettled(tuning)) {
             isShaping = false
             return
@@ -200,6 +227,11 @@ class EqualizerProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
+        val h = nativeHandle
+        if (h != 0L) {
+            syncNativeTarget(h, target)
+            NativeAudioDsp.eqFlush(h)
+        }
         state.fill(0f)
         running.fill(false)
         limiter.reset()
@@ -207,6 +239,10 @@ class EqualizerProcessor : BaseAudioProcessor() {
     }
 
     override fun onReset() {
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.eqReset(h)
+        }
         state = FloatArray(0)
         channelGain = FloatArray(0)
         frame = FloatArray(0)
@@ -217,6 +253,15 @@ class EqualizerProcessor : BaseAudioProcessor() {
         sampleRate = 0
     }
 
+    @Suppress("deprecation")
+    protected fun finalize() {
+        val h = nativeHandle
+        if (h != 0L) {
+            nativeHandle = 0L
+            NativeAudioDsp.eqDestroy(h)
+        }
+    }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val bytesPerFrame = BYTES_PER_SAMPLE * channelCount
         if (bytesPerFrame == 0) return
@@ -225,6 +270,32 @@ class EqualizerProcessor : BaseAudioProcessor() {
         val outputBuffer = replaceOutputBuffer(frameCount * bytesPerFrame)
 
         val tuning = target
+        val h = nativeHandle
+        if (h != 0L && inputBuffer.isDirect && outputBuffer.isDirect) {
+            syncNativeTarget(h, tuning)
+            val inPos = inputBuffer.position()
+            val outPos = outputBuffer.position()
+            NativeAudioDsp.eqProcessI16Direct(
+                h,
+                inputBuffer,
+                inPos,
+                inputBuffer.remaining(),
+                outputBuffer,
+                outPos,
+                outputBuffer.remaining(),
+                frameCount,
+            )
+            val bytes = frameCount * bytesPerFrame
+            inputBuffer.position(inPos + bytes)
+            outputBuffer.position(outPos + bytes)
+            outputBuffer.flip()
+            return
+        }
+        if (state.size != channelCount * EqLayout.SLOTS * 2) {
+            ensureFallbackBuffers()
+            limiter.configure(sampleRate)
+            snapToTarget()
+        }
         if (isFlat(tuning) && isSettled(tuning)) {
             limiter.reset()
             outputBuffer.put(inputBuffer)

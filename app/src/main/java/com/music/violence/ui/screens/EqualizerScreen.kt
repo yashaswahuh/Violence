@@ -1,5 +1,9 @@
 package com.music.violence.ui.screens
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import com.music.violence.ui.eglass.GlassKnobCanvas
+import com.music.violence.ui.eglass.enhancedGlass
 import com.music.violence.ui.icons.SfIcons
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -322,32 +326,34 @@ private fun TonePad(
         label = "tonePadY",
     )
 
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = ROW_INSET, vertical = 18.dp)
-            .height(PAD_HEIGHT)
-            .pointerInput(steps, enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    // Claimed on the way down, before the scrolling parent gets
-                    // to count this as the start of a fling. Everything in this
-                    // screen scrolls; a pad that only took the gesture once it
-                    // had moved would lose every vertical drag to the page.
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    var lastX = latestX
-                    var lastY = latestY
-                    fun report(offset: Offset) {
-                        val (newX, newY) = stepAt(offset, size.toSize(), PUCK_RADIUS.toPx(), steps)
-                        if (newX != lastX || newY != lastY) {
-                            lastX = newX
-                            lastY = newY
-                            haptics.play(Haptic.Tick)
-                            currentOnChange(newX, newY)
-                        }
+    var held by remember { mutableStateOf(false) }
+    val gestures = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = ROW_INSET, vertical = 18.dp)
+        .height(PAD_HEIGHT)
+        .pointerInput(steps, enabled) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                // Claimed on the way down, before the scrolling parent gets
+                // to count this as the start of a fling. Everything in this
+                // screen scrolls; a pad that only took the gesture once it
+                // had moved would lose every vertical drag to the page.
+                val down = awaitFirstDown(requireUnconsumed = false)
+                held = true
+                down.consume()
+                var lastX = latestX
+                var lastY = latestY
+                fun report(offset: Offset) {
+                    val (newX, newY) = stepAt(offset, size.toSize(), PUCK_RADIUS.toPx(), steps)
+                    if (newX != lastX || newY != lastY) {
+                        lastX = newX
+                        lastY = newY
+                        haptics.play(Haptic.Tick)
+                        currentOnChange(newX, newY)
                     }
-                    report(down.position)
+                }
+                report(down.position)
+                try {
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -360,9 +366,12 @@ private fun TonePad(
                             report(change.position)
                         }
                     }
+                } finally {
+                    held = false
                 }
-            },
-    ) {
+            }
+        }
+    val picture: DrawScope.() -> Unit = {
         val inset = PUCK_RADIUS.toPx()
         val usableWidth = size.width - inset * 2
         val usableHeight = size.height - inset * 2
@@ -385,21 +394,33 @@ private fun TonePad(
                 )
             }
         }
-
-        val puckCentre = Offset(
-            inset + usableWidth * (animatedX + steps) / columns,
-            inset + usableHeight * (steps - animatedY) / columns,
+    }
+    val puckAt: Density.(Size) -> Offset = { area ->
+        val inset = PUCK_RADIUS.toPx()
+        val columns = steps * 2
+        Offset(
+            inset + (area.width - inset * 2) * (animatedX + steps) / columns,
+            inset + (area.height - inset * 2) * (steps - animatedY) / columns,
         )
-        // Three soft rings instead of a blur: a real shadow pass on a view this
-        // small costs more than the circles it would be shading.
-        for (ring in 3 downTo 1) {
-            drawCircle(
-                color = shadowColor.copy(alpha = shadowColor.alpha / ring),
-                radius = inset + ring * 2f,
-                center = puckCentre.copy(y = puckCentre.y + ring),
-            )
+    }
+    if (enhancedGlass()) {
+        GlassKnobCanvas(held, puckAt, PUCK_RADIUS, gestures, picture)
+    } else {
+        Canvas(gestures) {
+            picture()
+            val inset = PUCK_RADIUS.toPx()
+            val puckCentre = puckAt(size)
+            // Three soft rings instead of a blur: a real shadow pass on a view this
+            // small costs more than the circles it would be shading.
+            for (ring in 3 downTo 1) {
+                drawCircle(
+                    color = shadowColor.copy(alpha = shadowColor.alpha / ring),
+                    radius = inset + ring * 2f,
+                    center = puckCentre.copy(y = puckCentre.y + ring),
+                )
+            }
+            drawCircle(color = puckColor, radius = inset, center = puckCentre)
         }
-        drawCircle(color = puckColor, radius = inset, center = puckCentre)
     }
 }
 
@@ -576,31 +597,33 @@ private fun BandFader(
     val latest by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onChange)
 
-    Canvas(
-        modifier = Modifier
-            .width(FADER_WIDTH)
-            .height(FADER_HEIGHT)
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    var last = latest
-                    fun report(offset: Offset) {
-                        val inset = KNOB_RADIUS.toPx()
-                        val usable = (size.height - inset * 2).coerceAtLeast(1f)
-                        val fraction = ((offset.y - inset) / usable).coerceIn(0f, 1f)
-                        val raw = (1f - fraction * 2f) * range
-                        val snapped = snapGain(raw, range)
-                        if (abs(snapped - last) > 0.001f) {
-                            // A tick per step, and the step at zero is the one
-                            // people are aiming for when they undo a band.
-                            haptics.play(Haptic.Tick)
-                            last = snapped
-                            currentOnChange(snapped)
-                        }
+    var held by remember { mutableStateOf(false) }
+    val gestures = Modifier
+        .width(FADER_WIDTH)
+        .height(FADER_HEIGHT)
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                held = true
+                down.consume()
+                var last = latest
+                fun report(offset: Offset) {
+                    val inset = KNOB_RADIUS.toPx()
+                    val usable = (size.height - inset * 2).coerceAtLeast(1f)
+                    val fraction = ((offset.y - inset) / usable).coerceIn(0f, 1f)
+                    val raw = (1f - fraction * 2f) * range
+                    val snapped = snapGain(raw, range)
+                    if (abs(snapped - last) > 0.001f) {
+                        // A tick per step, and the step at zero is the one
+                        // people are aiming for when they undo a band.
+                        haptics.play(Haptic.Tick)
+                        last = snapped
+                        currentOnChange(snapped)
                     }
-                    report(down.position)
+                }
+                report(down.position)
+                try {
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -613,9 +636,12 @@ private fun BandFader(
                             report(change.position)
                         }
                     }
+                } finally {
+                    held = false
                 }
-            },
-    ) {
+            }
+        }
+    val picture: DrawScope.() -> Unit = {
         val inset = KNOB_RADIUS.toPx()
         val usable = size.height - inset * 2
         val centreY = inset + usable / 2
@@ -644,12 +670,21 @@ private fun BandFader(
             end = Offset(centreX + trackWidth, centreY),
             strokeWidth = 1.dp.toPx(),
         )
-        drawCircle(
-            color = Color.Black.copy(alpha = 0.18f),
-            radius = inset + 1.5f,
-            center = Offset(centreX, knobY + 1.5f),
-        )
-        drawCircle(color = knobColor, radius = inset, center = Offset(centreX, knobY))
+    }
+    val knobAt: Density.(Size) -> Offset = { area ->
+        val inset = KNOB_RADIUS.toPx()
+        Offset(area.width / 2, inset + (area.height - inset * 2) * (1f - (value / range + 1f) / 2f))
+    }
+    if (enhancedGlass()) {
+        GlassKnobCanvas(held, knobAt, KNOB_RADIUS, gestures, picture)
+    } else {
+        Canvas(gestures) {
+            picture()
+            val inset = KNOB_RADIUS.toPx()
+            val centre = knobAt(size)
+            drawCircle(color = Color.Black.copy(alpha = 0.18f), radius = inset + 1.5f, center = centre + Offset(0f, 1.5f))
+            drawCircle(color = knobColor, radius = inset, center = centre)
+        }
     }
 }
 
@@ -728,29 +763,31 @@ private fun BalanceControl(
             )
         }
         Spacer(Modifier.height(10.dp))
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(KNOB_RADIUS * 2 + 8.dp)
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        var last = latest
-                        fun report(offset: Offset) {
-                            val inset = KNOB_RADIUS.toPx()
-                            val usable = (size.width - inset * 2).coerceAtLeast(1f)
-                            val fraction = ((offset.x - inset) / usable).coerceIn(0f, 1f)
-                            val raw = fraction * 2f - 1f
-                            val snapped = if (abs(raw) < BALANCE_DETENT) 0f else raw
-                            if (abs(snapped - last) > 0.004f) {
-                                if (snapped == 0f && last != 0f) haptics.play(Haptic.Tick)
-                                last = snapped
-                                currentOnChange(snapped)
-                            }
+        var held by remember { mutableStateOf(false) }
+        val gestures = Modifier
+            .fillMaxWidth()
+            .height(KNOB_RADIUS * 2 + 8.dp)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    held = true
+                    down.consume()
+                    var last = latest
+                    fun report(offset: Offset) {
+                        val inset = KNOB_RADIUS.toPx()
+                        val usable = (size.width - inset * 2).coerceAtLeast(1f)
+                        val fraction = ((offset.x - inset) / usable).coerceIn(0f, 1f)
+                        val raw = fraction * 2f - 1f
+                        val snapped = if (abs(raw) < BALANCE_DETENT) 0f else raw
+                        if (abs(snapped - last) > 0.004f) {
+                            if (snapped == 0f && last != 0f) haptics.play(Haptic.Tick)
+                            last = snapped
+                            currentOnChange(snapped)
                         }
-                        report(down.position)
+                    }
+                    report(down.position)
+                    try {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -763,9 +800,12 @@ private fun BalanceControl(
                                 report(change.position)
                             }
                         }
+                    } finally {
+                        held = false
                     }
-                },
-        ) {
+                }
+            }
+        val picture: DrawScope.() -> Unit = {
             val inset = KNOB_RADIUS.toPx()
             val usable = size.width - inset * 2
             val centreY = size.height / 2
@@ -787,12 +827,21 @@ private fun BalanceControl(
                     cornerRadius = CornerRadius(trackHeight / 2),
                 )
             }
-            drawCircle(
-                color = Color.Black.copy(alpha = 0.18f),
-                radius = inset + 1.5f,
-                center = Offset(knobX, centreY + 1.5f),
-            )
-            drawCircle(color = knobColor, radius = inset, center = Offset(knobX, centreY))
+        }
+        val knobAt: Density.(Size) -> Offset = { area ->
+            val inset = KNOB_RADIUS.toPx()
+            Offset(inset + (area.width - inset * 2) * (balance + 1f) / 2f, area.height / 2)
+        }
+        if (enhancedGlass()) {
+            GlassKnobCanvas(held, knobAt, KNOB_RADIUS, gestures, picture)
+        } else {
+            Canvas(gestures) {
+                picture()
+                val inset = KNOB_RADIUS.toPx()
+                val centre = knobAt(size)
+                drawCircle(color = Color.Black.copy(alpha = 0.18f), radius = inset + 1.5f, center = centre + Offset(0f, 1.5f))
+                drawCircle(color = knobColor, radius = inset, center = centre)
+            }
         }
     }
 }

@@ -1,10 +1,14 @@
 package com.music.violence.desktop
 
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.foundation.layout.ColumnScope
+import com.music.violence.data.model.LibraryState
+import androidx.compose.ui.draw.blur
 import com.music.violence.desktop.platform.WindowsTaskbarToolbar
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.violence.ui.components.LocalShelfRowChrome
@@ -15,12 +19,20 @@ import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isForwardPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateListOf
+import com.music.violence.data.TopPicks
+import com.music.violence.data.model.ArtistRef
+import com.music.violence.data.model.TopPick
+import com.music.violence.data.model.TopPickKind
+import com.music.violence.data.model.TopPickMood
+import com.music.violence.ui.components.DesktopPageHeader
 import com.music.violence.ui.components.PAGE_GUTTER
+import com.music.violence.ui.screens.MoodGridPage
 import com.music.violence.ui.components.SourceQualityBadge
 import com.music.violence.ui.components.sourceQualityBadge
 import com.music.violence.ui.components.contextClick
@@ -41,7 +53,10 @@ import com.music.violence.ui.screens.LibraryScreen
 import com.music.violence.ui.screens.MoodGenrePlaylistsScreen
 import com.music.violence.ui.screens.SearchScreen
 import com.music.violence.data.NerdStats
+import com.music.violence.data.innertube.BestPart
+import com.music.violence.data.innertube.BestPartCache
 import com.music.violence.playback.PlaybackPosition
+import com.music.violence.playback.SingModeState
 import com.music.violence.playback.crossfeed.CrossfeedPreset
 import com.music.violence.data.storage.StorageHealthHub
 import com.music.violence.data.storage.StorageBreakdown
@@ -328,13 +343,13 @@ import com.music.violence.data.settings.TrackAnalysisState
 import com.music.violence.data.settings.TransitionWindow
 import com.music.violence.ui.icons.ViolenceIcons
 import androidx.compose.foundation.BorderStroke
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.materials.HazeMaterials
+import androidx.compose.foundation.shape.CornerBasedShape
+import com.music.violence.ui.components.backdrop.backdrops.layerBackdrop
+import com.music.violence.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import com.music.violence.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
+import com.music.violence.ui.components.backdrop.backdrops.snapshotBackdropSource
+import com.music.violence.ui.components.backdrop.isRenderEffectSupported
+import com.music.violence.ui.components.backdrop.isRuntimeShaderSupported
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -375,16 +390,13 @@ internal val DesktopGlass = Color(0x661C1C1E)
 internal val DesktopGlassStrong = Color(0xCC0D0D0F)
 
 /** The floating bars in the narrow layout. */
-private val DesktopBarGlass = Color(0xB324242A)
-
-/** The backdrop the floating bars blur. */
-private val LocalDesktopHaze = staticCompositionLocalOf<HazeState?> { null }
+internal val DesktopBarGlass = Color(0xB324242A)
 
 /** How much a page's scrollable should keep clear of the floating bars. */
-private val LocalDesktopBottomInset = staticCompositionLocalOf { 0.dp }
+internal val LocalDesktopBottomInset = staticCompositionLocalOf { 0.dp }
 
 /** Android's own edge on these bars: `Color.White.copy(alpha = 0.10f)`. */
-private val DesktopBarEdge = Color(0x1AFFFFFF)
+internal val DesktopBarEdge = Color(0x1AFFFFFF)
 internal val DesktopAccent = Color.White
 
 /** Deleting, signing out, and anything that failed — the one place a colour survives, as on Android. */
@@ -417,8 +429,29 @@ private fun DesktopFilterChip(
     onClick: () -> Unit,
     label: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: CornerBasedShape = RoundedCornerShape(percent = 50),
 ) {
+    val liquid = com.music.violence.ui.violencestyle.isDesktopLiquidGlassActive()
+    if (liquid && !selected) {
+        FilterChip(
+            selected = false,
+            onClick = onClick,
+            label = label,
+            modifier = modifier.desktopLightweightGlass(
+                shape = shape,
+                fillColor = Color.White.copy(alpha = 0.08f),
+                highlightAlpha = 0.62f,
+                borderAlpha = 0.18f,
+            ),
+            shape = shape,
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = Color.Transparent,
+                labelColor = Color.White.copy(alpha = 0.84f),
+            ),
+            border = null,
+        )
+        return
+    }
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -528,18 +561,24 @@ internal fun desktopTypography(): Typography {
     return desktopTypography(enabled, styleState.headingFont)
 }
 
-private enum class DesktopDestination(val id: String, val label: String) {
-    LISTEN_NOW("listen-now", "Home"),
-    EXPLORE("explore", "Explore"),
+internal enum class DesktopDestination(val id: String, val label: String) {
+    HOME("home", "Home"),
+    NEW("new", "New"),
     LIBRARY("library", "Library"),
     SEARCH("search", "Search"),
-    HISTORY("history", "History"),
+    RECENTLY_PLAYED("recently-played", "Recently Played"),
+    LIBRARY_ARTISTS("library-artists", "Artists"),
+    LIBRARY_ALBUMS("library-albums", "Albums"),
+    LIBRARY_SONGS("library-songs", "Songs"),
+    MADE_FOR_YOU("made-for-you", "Made for You"),
+    ALL_PLAYLISTS("all-playlists", "All Playlists"),
     DOWNLOADS("downloads", "Downloads"),
     LOCAL_MUSIC("local-music", "Local Music"),
+    MOODS_ALL("moods-all", "Find Your Mood"),
     SETTINGS("settings", "Settings"),
 }
 
-private enum class DesktopRepeatMode {
+internal enum class DesktopRepeatMode {
     OFF,
     ALL,
     ONE,
@@ -594,7 +633,11 @@ fun ViolenceDesktopApp() {
             },
         )
     }
-    var destination by remember { mutableStateOf(DesktopDestination.LISTEN_NOW) }
+    var destination by remember { mutableStateOf(DesktopDestination.HOME) }
+    var topPicks by remember { mutableStateOf<List<TopPick>?>(null) }
+    var topPicksLoading by remember { mutableStateOf(false) }
+    var madeForYouState by remember { mutableStateOf<UiState<List<ShelfItem>>>(UiState.Loading) }
+    var madeForYouReloads by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var searchFilter by remember { mutableStateOf(SearchFilter.ALL) }
     var searchRows by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -634,6 +677,7 @@ fun ViolenceDesktopApp() {
     var spotifyImportOpen by remember { mutableStateOf(false) }
     /** Where the one back button in the top bar goes: every place visited, oldest first. */
     val navHistory = remember { mutableStateListOf<DesktopNavEntry>() }
+    val navForwardHistory = remember { mutableStateListOf<DesktopNavEntry>() }
     /** Set while [goBack] puts a place back, so that move is not itself recorded as a visit. */
     val navRestoring = remember { booleanArrayOf(false) }
     /** Opens a song's menu at the pointer; set by the pages' menu host once it is in place. */
@@ -1168,12 +1212,30 @@ fun ViolenceDesktopApp() {
         openedCollection = collection
     }
 
+    fun openSmartPlaylist(browseId: String) {
+        val songs = DesktopSmartPlaylists.songsFor(browseId)
+        showCollection(
+            DesktopCollection(
+                browseId = browseId,
+                title = DesktopSmartPlaylists.titleFor(browseId),
+                subtitle = DesktopSmartPlaylists.subtitleFor(browseId),
+                thumbnailUrl = songs.firstOrNull()?.thumbnailUrl,
+                type = BrowseType.PLAYLIST,
+                songs = songs,
+            ),
+        )
+    }
+
     /**
      * Opens an album or playlist by id straight away, with a loader where the tracks go, the way an
      * artist's page opens — rather than leaving the click with nothing to show until YouTube answers.
      * [fallback] is what the card that was clicked already knew.
      */
     fun openCollection(browseId: String, fallback: BrowseItem? = null) {
+        if (DesktopSmartPlaylists.isSmartPlaylist(browseId)) {
+            openSmartPlaylist(browseId)
+            return
+        }
         val current = openedCollection
         if (current?.browseId == browseId && !current.loading) {
             showCollection(current)
@@ -2081,6 +2143,8 @@ fun ViolenceDesktopApp() {
         }
     }
     val playback by playbackEngine.state.collectAsState()
+    val previewingVideoId by DesktopBestPartPreviewer.previewingVideoId.collectAsState()
+    val bestPartPreviewState by DesktopBestPartPreviewer.state.collectAsState()
 
     // The shared player reads the playhead off this one object, and only where it
     // draws it — see PlaybackPosition — so a tick never recomposes the player.
@@ -2258,7 +2322,7 @@ fun ViolenceDesktopApp() {
     // Refetched on opening the page rather than cached for the session: the
     // point of it is that something played elsewhere shows up here.
     LaunchedEffect(destination, youtubeSignedIn, sessionRevision) {
-        if (destination != DesktopDestination.HISTORY || !youtubeSignedIn) return@LaunchedEffect
+        if (destination != DesktopDestination.RECENTLY_PLAYED || !youtubeSignedIn) return@LaunchedEffect
         DesktopSearchClient.history().onSuccess { remoteHistory = it }
     }
     LaunchedEffect(selectedSong?.videoId, overlays.nowPlaying) {
@@ -2362,6 +2426,19 @@ fun ViolenceDesktopApp() {
         },
         onSleepAfterTrack = { DesktopSleepTimer.startAfterTrack() },
         onShare = ::shareSong,
+        onPreviewBestPart = { target ->
+            DesktopBestPartPreviewer.toggle(
+                song = target,
+                audioQuality = audioQuality.name,
+                pauseMainPlayback = {
+                    if (playbackEngine.state.value.isPlaying) {
+                        playbackEngine.pause()
+                        partySyncHolder[0]?.onLocalIntent()
+                    }
+                },
+            )
+        },
+        previewingVideoId = previewingVideoId,
     )
 
     /** The "…" a song row hangs off, built the same way on every page that offers one. */
@@ -2567,8 +2644,82 @@ fun ViolenceDesktopApp() {
         search()
     }
 
+    LaunchedEffect(destination, activeAccountId, sessionRevision, youtubeSignedIn, madeForYouReloads) {
+        if (destination != DesktopDestination.MADE_FOR_YOU || !youtubeSignedIn) return@LaunchedEffect
+        madeForYouState = UiState.Loading
+        YtMusicRepository.mixedForYou().fold(
+            onSuccess = { items -> madeForYouState = UiState.Success(items) },
+            onFailure = { madeForYouState = UiState.Error(it.message ?: "Could not load Made for You") },
+        )
+    }
+
+    LaunchedEffect(homeState, activeAccountId, sessionRevision) {
+        val shelves = (homeState as? UiState.Success)?.data ?: return@LaunchedEffect
+        if (topPicks != null) return@LaunchedEffect
+        topPicksLoading = true
+        val built = runCatching {
+            val month = withContext(Dispatchers.IO) {
+                DesktopListeningStats.summary(DesktopReplayPeriod.THIS_MONTH)
+            }
+            val localTaste = TopPicks.LocalTaste(
+                artists = month.artists.take(10).map { ArtistRef(name = it.title, browseId = it.browseId) },
+                songs = month.songs.take(5).map { it.song },
+                genres = emptyList(),
+            )
+            TopPicks.build(shelves, localTaste)
+        }.getOrNull()
+        topPicksLoading = false
+        topPicks = built ?: emptyList()
+    }
+
+    fun openTopPick(pick: TopPick, label: String) {
+        val browseId = pick.browseId
+        if (pick.kind == TopPickKind.LATEST_RELEASE && browseId != null) {
+            openCollection(
+                browseId = browseId,
+                fallback = BrowseItem(
+                    browseId = browseId,
+                    title = pick.title,
+                    subtitle = pick.artistName.orEmpty(),
+                    thumbnailUrl = pick.images.firstOrNull(),
+                    type = BrowseType.ALBUM,
+                ),
+            )
+        } else {
+            scope.launch {
+                val songs = TopPicks.queue(pick).getOrNull().orEmpty()
+                if (songs.isEmpty()) {
+                    DesktopPlayerHost.showMessage("Couldn't load tracks for $label")
+                    return@launch
+                }
+                playSongs(
+                    songs,
+                    0,
+                    DesktopQueueSource(
+                        title = label,
+                        type = PlaybackSourceType.HOME,
+                        id = pick.watch?.playlistId ?: pick.mood?.name,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun playMood(mood: TopPickMood, title: String) {
+        val hints = topPicks?.firstOrNull { it.kind == TopPickKind.MOOD }?.hints
+        openTopPick(
+            if (hints != null) TopPicks.moodStation(mood, hints) else TopPicks.moodStation(mood),
+            title,
+        )
+    }
+
     fun selectDestination(next: DesktopDestination) {
-        if (next == DesktopDestination.LIBRARY && libraryStale) {
+        if ((next == DesktopDestination.LIBRARY ||
+                next == DesktopDestination.LIBRARY_ARTISTS ||
+                next == DesktopDestination.LIBRARY_ALBUMS ||
+                next == DesktopDestination.LIBRARY_SONGS ||
+                next == DesktopDestination.ALL_PLAYLISTS) && libraryStale
+        ) {
             libraryStale = false
             reloadLibrary()
         }
@@ -2630,7 +2781,19 @@ fun ViolenceDesktopApp() {
                 icon = Icons.Rounded.Cloud,
                 logo = SharedRes.drawable.spotify_logo,
             ).takeIf { spotifyCanvasCookie.isNotBlank() },
-        )
+        ) + DesktopSmartPlaylists.ALL_IDS.mapNotNull { id ->
+            val icon = DesktopSmartPlaylists.iconFor(id) ?: return@mapNotNull null
+            LibraryLink(
+                item = ShelfItem(
+                    title = DesktopSmartPlaylists.titleFor(id),
+                    subtitle = DesktopSmartPlaylists.subtitleFor(id),
+                    thumbnailUrl = null,
+                    videoId = null,
+                    browseId = id,
+                ),
+                icon = icon,
+            )
+        }
     }
 
     /** The Spotify account's playlists, as a Library grid; Liked Songs first, as on the phone. */
@@ -2690,6 +2853,7 @@ fun ViolenceDesktopApp() {
             )
             browseId.startsWith(LOCAL_PLAYLIST_PREFIX) ->
                 playlists.firstOrNull { it.id == browseId.removePrefix(LOCAL_PLAYLIST_PREFIX) }?.let(::openPlaylist)
+            DesktopSmartPlaylists.isSmartPlaylist(browseId) -> openSmartPlaylist(browseId)
             else -> openShelfItem(item)
         }
     }
@@ -2727,6 +2891,7 @@ fun ViolenceDesktopApp() {
         homeIdentity = "$signedIn/${DesktopAccounts.activeAccountId()}"
         homeState = UiState.Loading
         homeContinuation = null
+        topPicks = null
         homeSeenTitles.clear()
         homeLoadingMore = false
         homeRecentsLoading = signedIn
@@ -2927,7 +3092,7 @@ fun ViolenceDesktopApp() {
     }
 
     LaunchedEffect(destination, exploreReloads) {
-        if (destination == DesktopDestination.EXPLORE &&
+        if (destination == DesktopDestination.NEW &&
             (exploreState is UiState.Loading || exploreReloads > 0)
         ) {
             loadExplore()
@@ -3194,18 +3359,14 @@ fun ViolenceDesktopApp() {
                 } else {
                     navHistory.add(before)
                     if (navHistory.size > NAV_HISTORY_LIMIT) navHistory.removeAt(0)
+                    navForwardHistory.clear()
                 }
             }
-            // The newest copy of the same place, so an album that has paged in more tracks comes
-            // back with them.
             last = now
         }
     }
 
-    /** Back to the place before this one — the top bar's arrow, the mouse's back button, Alt+Left. */
-    fun goBack() {
-        val entry = navHistory.removeLastOrNull() ?: return
-        if (entry.key == here().key) return
+    fun restoreNavEntry(entry: DesktopNavEntry) {
         navRestoring[0] = true
         destination = entry.destination
         overlays.replay = entry.replay
@@ -3224,6 +3385,26 @@ fun ViolenceDesktopApp() {
                 artistReloads++
             }
         }
+    }
+
+    /** Back to the place before this one — the top bar's arrow, the mouse's back button, Alt+Left. */
+    fun goBack() {
+        val entry = navHistory.removeLastOrNull() ?: return
+        val current = here()
+        if (entry.key == current.key) return
+        navForwardHistory.add(current)
+        if (navForwardHistory.size > NAV_HISTORY_LIMIT) navForwardHistory.removeAt(0)
+        restoreNavEntry(entry)
+    }
+
+    /** Forward to the place stepped back from — the top bar's forward arrow, mouse forward, Alt+Right. */
+    fun goForward() {
+        val entry = navForwardHistory.removeLastOrNull() ?: return
+        val current = here()
+        if (entry.key == current.key) return
+        navHistory.add(current)
+        if (navHistory.size > NAV_HISTORY_LIMIT) navHistory.removeAt(0)
+        restoreNavEntry(entry)
     }
 
     fun openMoodGenre(item: MoodGenre) {
@@ -3293,6 +3474,19 @@ fun ViolenceDesktopApp() {
         },
         onSleepAfterTrack = { DesktopSleepTimer.startAfterTrack() },
         onShare = ::shareSong,
+        onPreviewBestPart = { target ->
+            DesktopBestPartPreviewer.toggle(
+                song = target,
+                audioQuality = audioQuality.name,
+                pauseMainPlayback = {
+                    if (playbackEngine.state.value.isPlaying) {
+                        playbackEngine.pause()
+                        partySyncHolder[0]?.onLocalIntent()
+                    }
+                },
+            )
+        },
+        previewingVideoId = previewingVideoId,
     )
 
     // What the shared player reads as settings, kept in step with the window's own.
@@ -3326,7 +3520,8 @@ fun ViolenceDesktopApp() {
             ?.let(::setOf)
             .orEmpty()
     }
-    LaunchedEffect(playback.streamFormat, playback.isPlaying) {
+    val singModeEnabled by SingModeState.enabled.collectAsState()
+    LaunchedEffect(playback.streamFormat, playback.isPlaying, singModeEnabled) {
         DesktopPlayerHost.pipeline.value = playbackEngine.pipeline()
     }
     DesktopPlayerHost.pipelineDialog = { onDismiss ->
@@ -3426,62 +3621,18 @@ fun ViolenceDesktopApp() {
 
     val styleState by DesktopAppearanceSettings.styleState.collectAsState()
     val violenceStyleEnabled = styleState.enabled
+    val pixelfallTrueColors by DesktopAppearanceSettings.pixelfallTrueColors.collectAsState()
 
-    val songArtworkUrl = selectedSong?.thumbnailUrl
-    var stableArtworkUrl by remember { mutableStateOf(songArtworkUrl) }
-    LaunchedEffect(songArtworkUrl) {
-        if (songArtworkUrl != stableArtworkUrl) {
-            delay(400L) // SONG_DEBOUNCE_MS
-            stableArtworkUrl = songArtworkUrl
-        }
-    }
-
-    val fromSong = styleState.accentSource == StyleAccentSource.FROM_SONG
-    val nowPlayingPalette = rememberDesktopArtworkPalette(if (fromSong) stableArtworkUrl else null)
-
-    var heldSongAccent by remember { mutableStateOf<Int?>(null) }
-    val songColorArgb = remember(selectedSong?.videoId, nowPlayingPalette, fromSong) {
-        if (selectedSong != null && fromSong) {
-            val c = nowPlayingPalette.primary
-            val a = (c.alpha * 255).toInt() and 0xFF
-            val r = (c.red * 255).toInt() and 0xFF
-            val g = (c.green * 255).toInt() and 0xFF
-            val b = (c.blue * 255).toInt() and 0xFF
-            (a shl 24) or (r shl 16) or (g shl 8) or b
-        } else null
-    }
-
-    LaunchedEffect(songColorArgb) {
-        if (songColorArgb == null) return@LaunchedEffect
-        val colour = if (AccentMath.isDull(songColorArgb)) AccentPreset.WHITE.argb else songColorArgb
-        if (AccentEngine.shouldReplace(heldSongAccent, colour)) {
-            heldSongAccent = colour
-        }
-    }
-
-    val resolvedAccent = remember(styleState.accentSource, heldSongAccent, styleState.customColor) {
-        AccentEngine.resolve(
-            source = styleState.accentSource,
-            songColor = heldSongAccent,
-            deviceAccent = null,
-            custom = styleState.customColor,
-            previousSongAccent = heldSongAccent,
-        )
-    }
-
-    val animatedAccentColor by animateColorAsState(
-        targetValue = Color(resolvedAccent.argb),
-        animationSpec = if (styleState.effectiveMotion == StyleMotion.OFF) snap() else tween(800, easing = FastOutSlowInEasing),
-        label = "desktopViolenceStyleAccent",
+    val resolvedStyle = rememberDesktopResolvedStyle(
+        song = selectedSong,
+        isPlaying = playback.isPlaying,
+        styleState = styleState,
+        pixelfallTrueColors = pixelfallTrueColors,
     )
-    val tokens = remember(animatedAccentColor) {
-        val a = (animatedAccentColor.alpha * 255).toInt() and 0xFF
-        val r = (animatedAccentColor.red * 255).toInt() and 0xFF
-        val g = (animatedAccentColor.green * 255).toInt() and 0xFF
-        val b = (animatedAccentColor.blue * 255).toInt() and 0xFF
-        val argb = (a shl 24) or (r shl 16) or (g shl 8) or b
-        AccentTokens.from(argb)
-    }
+    val desktopPixelfall = resolvedStyle.pixelfall
+    DesktopMiniPlayerManager.pixelfallState.value = desktopPixelfall
+    val tokens = resolvedStyle.tokens
+    DesktopMiniPlayerManager.styleTokens.value = tokens
     val typography = desktopTypography(violenceStyleEnabled, styleState.headingFont)
     val sharedStyle = remember(violenceStyleEnabled, tokens, styleState, typography) {
         if (!violenceStyleEnabled) null else {
@@ -3513,16 +3664,18 @@ fun ViolenceDesktopApp() {
             LocalViolenceStyle provides styleState,
             LocalViolenceAccent provides tokens,
             LocalViolenceShared provides sharedStyle,
-            LocalViolenceSeeThrough provides (styleState.enabled && styleState.background != StyleBackground.OFF),
+            LocalViolencePixelfall provides desktopPixelfall,
+            LocalViolenceSeeThrough provides (styleState.pixelfall || (styleState.enabled && styleState.background != StyleBackground.OFF)),
         ) {
             DesktopFrame(
-                // Forced to Dark Canvas when Violence Style is enabled (PARITY_DECISIONS Option A)
-                containerColor = if (styleState.enabled) Color(0xFF05050A) else DesktopBackground,
+                // Forced to Dark Canvas when Violence Style or Pixelfall is enabled
+                containerColor = if (styleState.enabled || styleState.pixelfall) Color(0xFF05050A) else DesktopBackground,
                 backdrop = { transparentBase ->
-                    if (styleState.enabled && styleState.background != StyleBackground.OFF) {
+                    if (styleState.pixelfall || (styleState.enabled && styleState.background != StyleBackground.OFF)) {
                         DesktopViolenceBackground(
                             style = styleState,
                             tokens = tokens,
+                            pixelfall = desktopPixelfall?.copy(running = !overlays.nowPlaying),
                         )
                     } else {
                         val ambientArtworkUrl = replaySummary.songs.firstOrNull()?.song?.thumbnailUrl
@@ -3563,6 +3716,10 @@ fun ViolenceDesktopApp() {
                                 goBack()
                                 true
                             }
+                            event.key == Key.DirectionRight && event.isAltPressed && !overlays.nowPlaying -> {
+                                goForward()
+                                true
+                            }
                             isCommand && event.key == Key.M -> {
                                 DesktopMiniPlayerManager.toggle()
                                 true
@@ -3571,9 +3728,9 @@ fun ViolenceDesktopApp() {
                                 openSettings()
                                 true
                             }
-                            isCommand && event.key == Key.F -> {
+                            isCommand && (event.key == Key.F || event.key == Key.K) -> {
                                 if (overlays.nowPlaying) overlays.nowPlaying = false
-                                destination = DesktopDestination.SEARCH
+                                selectDestination(DesktopDestination.SEARCH)
                                 searchFocusRequested = true
                                 true
                             }
@@ -3640,47 +3797,19 @@ fun ViolenceDesktopApp() {
                         } else false
                     },
                 topBar = { compact ->
-                    DesktopTopBar(
+                    DesktopOverlayTopBar(
                         compact = compact,
-                        song = selectedSong,
-                        isPlaying = playback.isPlaying,
-                        isLoading = playback.isLoading,
-                        previousEnabled = liveQueue.hasPrevious ||
-                            playback.positionMs > BACK_RESTARTS_AFTER_MS,
-                        progressProvider = {
-                            if (playback.durationMs > 0L) {
-                                playback.positionMs.toFloat() / playback.durationMs.toFloat()
-                            } else {
-                                0f
-                            }
-                        },
-                        volume = playback.volume,
-                        shuffle = shuffle,
-                        repeatMode = repeatMode,
-                        onPlayPause = { if (selectedSong != null) togglePlayPauseFromUser() },
-                        onPrevious = ::playPrevious,
-                        onNext = ::playNext,
-                        onShuffleChange = ::setShuffle,
-                        onRepeatModeChange = {
-                            repeatMode = it
-                            persistence.saveString("repeat_mode", it.name)
-                        },
-                        onOpenNowPlaying = { overlays.nowPlaying = true },
-                        onVolumeChange = {
-                            volume = it
-                            persistence.saveString("volume", it.toString())
-                        },
-                        onOpenAudioOutput = { overlays.audioOutput = true },
-                        // A second click on the same button puts the column away, as in Apple Music.
-                        onOpenLyrics = { overlays.toggleSidePanel(DesktopSidePanel.LYRICS) },
-                        onOpenQueue = { overlays.toggleSidePanel(DesktopSidePanel.QUEUE) },
-                        sidePanel = overlays.sidePanel,
+                        canGoBack = navHistory.isNotEmpty(),
+                        canGoForward = navForwardHistory.isNotEmpty(),
+                        onBack = ::goBack,
+                        onForward = ::goForward,
                         accountAvatar = activeAccount?.profiles?.firstOrNull { it.profileId == activeProfileId }?.avatar?.takeIf { it.isNotBlank() }
                             ?: activeAccount?.avatar?.takeIf { it.isNotBlank() }
                             ?: activeAccount?.profiles?.firstOrNull()?.avatar?.takeIf { it.isNotBlank() },
                         onOpenAccounts = { DesktopTrackLog.log("accounts: opening the switcher"); overlays.accounts = true },
-                        canGoBack = navHistory.isNotEmpty(),
-                        onBack = ::goBack,
+                        partyInSession = partyState.inParty,
+                        partyMemberCount = partyState.members.size,
+                        onOpenListenTogether = { overlays.settingsPage = DesktopSettingsPage.LISTEN_TOGETHER },
                         onOpenReceive = { overlays.receiveLink = true },
                         onOpenProfile = { overlays.profileEdit = true },
                     )
@@ -3689,21 +3818,27 @@ fun ViolenceDesktopApp() {
                     DesktopSidebar(
                         destination = destination,
                         settingsOpen = overlays.settingsPage != null,
+                        replayOpen = overlays.replay,
+                        signedIn = youtubeSignedIn,
+                        accountName = activeAccount?.profiles?.firstOrNull { it.profileId == activeProfileId }?.name?.takeIf { it.isNotBlank() }
+                            ?: activeAccount?.name,
+                        accountAvatar = activeAccount?.profiles?.firstOrNull { it.profileId == activeProfileId }?.avatar?.takeIf { it.isNotBlank() }
+                            ?: activeAccount?.avatar?.takeIf { it.isNotBlank() }
+                            ?: activeAccount?.profiles?.firstOrNull()?.avatar?.takeIf { it.isNotBlank() },
                         accountPlaylists = sidebarAccountPlaylists,
                         localPlaylists = playlists,
                         openedCollectionId = openedCollection?.browseId,
-                        query = query,
-                        onQueryChange = { text ->
-                            editQuery(text)
-                            if (destination != DesktopDestination.SEARCH || overlays.settingsPage != null) {
-                                selectDestination(DesktopDestination.SEARCH)
-                            }
-                        },
-                        onSearch = ::search,
+                        partyInSession = partyState.inParty,
+                        partyMemberCount = partyState.members.size,
                         onDestinationSelected = ::selectDestination,
                         onOpenAccountPlaylist = { openShelfItem(it, PLAYLISTS_SHELF) },
                         onOpenLocalPlaylist = ::openPlaylist,
                         onOpenSettings = ::openSettings,
+                        onOpenReplay = { overlays.replay = true },
+                        onOpenAccounts = { DesktopTrackLog.log("accounts: opening the switcher"); overlays.accounts = true },
+                        onOpenProfile = { overlays.profileEdit = true },
+                        onOpenListenTogether = { overlays.settingsPage = DesktopSettingsPage.LISTEN_TOGETHER },
+                        onOpenReceive = { overlays.receiveLink = true },
                         onPlayAccountPlaylist = ::playAccountPlaylist,
                         onQueueAccountPlaylist = ::queueAccountPlaylist,
                         onDownloadAccountPlaylist = ::downloadAccountPlaylist,
@@ -3715,26 +3850,72 @@ fun ViolenceDesktopApp() {
                         onDownloadLocalPlaylist = ::downloadLocalPlaylist,
                         onRenameLocalPlaylist = { playlist -> promptRenamePlaylist(playlist.id, playlist.title, true) },
                         onDeleteLocalPlaylist = { playlist -> promptDeletePlaylist(playlist.id, playlist.title, true) },
-                        focusSearch = searchFocusRequested,
-                        onSearchFocused = { searchFocusRequested = false },
                     )
                 },
                 bottomBar = { compact ->
-                    DesktopBottomChrome(
-                        compact = compact,
-                        destination = destination,
-                        song = selectedSong,
-                        isPlaying = playback.isPlaying,
-                        onDestinationSelected = ::selectDestination,
-                        onExpand = { overlays.nowPlaying = true },
-                        onPlayPause = { if (selectedSong != null) togglePlayPauseFromUser() },
-                        onNext = ::playNext,
-                    )
+                    if (compact) {
+                        DesktopBottomChrome(
+                            compact = true,
+                            destination = destination,
+                            song = selectedSong,
+                            isPlaying = playback.isPlaying,
+                            onDestinationSelected = ::selectDestination,
+                            onExpand = { overlays.nowPlaying = true },
+                            onPlayPause = { if (selectedSong != null) togglePlayPauseFromUser() },
+                            onNext = ::playNext,
+                        )
+                    } else {
+                        DesktopFloatingPlayerPill(
+                            song = selectedSong,
+                            liked = selectedSong?.videoId in likedIds,
+                            isPlaying = playback.isPlaying,
+                            isLoading = playback.isLoading,
+                            previousEnabled = liveQueue.hasPrevious ||
+                                playback.positionMs > BACK_RESTARTS_AFTER_MS,
+                            progressProvider = {
+                                if (playback.durationMs > 0L) {
+                                    playback.positionMs.toFloat() / playback.durationMs.toFloat()
+                                } else {
+                                    0f
+                                }
+                            },
+                            volume = playback.volume,
+                            shuffle = shuffle,
+                            repeatMode = repeatMode,
+                            sidePanel = overlays.sidePanel,
+                            onPlayPause = { if (selectedSong != null) togglePlayPauseFromUser() },
+                            onPrevious = ::playPrevious,
+                            onNext = ::playNext,
+                            onShuffleChange = ::setShuffle,
+                            onRepeatModeChange = {
+                                repeatMode = it
+                                persistence.saveString("repeat_mode", it.name)
+                            },
+                            onSeekFraction = { fraction ->
+                                val duration = playbackEngine.state.value.durationMs
+                                if (duration > 0) seekPlayer((fraction * duration).toLong())
+                            },
+                            onToggleLike = { selectedSong?.let(::toggleLike) },
+                            onOpenNowPlaying = { overlays.nowPlaying = true },
+                            onOpenArtist = { id, name ->
+                                if (id != null) openArtist(id, name) else openArtistByName(name)
+                            },
+                            onVolumeChange = {
+                                volume = it
+                                persistence.saveString("volume", it.toString())
+                            },
+                            onOpenAudioOutput = { overlays.audioOutput = true },
+                            onOpenLyrics = { overlays.toggleSidePanel(DesktopSidePanel.LYRICS) },
+                            onOpenQueue = { overlays.toggleSidePanel(DesktopSidePanel.QUEUE) },
+                            songActions = selectedSong?.let(::playerSongActions),
+                        )
+                    }
                 },
                 trailing = {
                     val current = selectedSong
                     DesktopSidePanelColumn(
                         panel = overlays.sidePanel.takeIf { current != null },
+                        onSelectPanel = { overlays.sidePanel = it },
                         onClose = { overlays.sidePanel = null },
                     ) { which ->
                         if (current == null) return@DesktopSidePanelColumn
@@ -3787,6 +3968,12 @@ fun ViolenceDesktopApp() {
                                 )
                             }
                             ?: current
+                        var currentBestPart by remember(current.videoId) { mutableStateOf<BestPart?>(null) }
+                        LaunchedEffect(current.videoId, playback.durationMs, sharedLyrics) {
+                            currentBestPart = withContext(Dispatchers.IO) {
+                                BestPartCache.resolve(current.videoId, playback.durationMs, sharedLyrics)
+                            }
+                        }
                         NowPlayingScreen(
                             song = playerSong,
                             isPlaying = playback.isPlaying,
@@ -3960,6 +4147,8 @@ fun ViolenceDesktopApp() {
                                     onSearchLyrics = { title, artist -> searchLyrics(title, artist) },
                                     lyricsOffsetMs = lyricsOffsetMs,
                                     onSetLyricsOffset = { DesktopPlayerSettings.setLyricsOffsetMs(it) },
+                                    onJumpToBestPart = currentBestPart?.let { bp -> { seekPlayer(bp.startMs) } },
+                                    bestPartStartMs = currentBestPart?.startMs,
                                     onDismiss = { playerMenuOpen = false },
                                 )
                             }
@@ -4255,6 +4444,14 @@ fun ViolenceDesktopApp() {
                             onDismiss = { overlays.pipeline = false },
                         )
                     }
+                    DesktopBestPartPreviewPopup(
+                        state = bestPartPreviewState,
+                        onPlayFull = { previewSong ->
+                            DesktopBestPartPreviewer.stop()
+                            playSong(previewSong)
+                        },
+                        onDismiss = { DesktopBestPartPreviewer.stop() },
+                    )
                     val isDraggingByDrop by DesktopDropHandler.isDragging.collectAsState()
                     if (isDraggingByDrop) {
                         Box(
@@ -4301,9 +4498,7 @@ fun ViolenceDesktopApp() {
                     }
                 },
             ) { contentPadding ->
-                // Desktop pages start at the same top edge as Library. Only preserve space for the
-                // floating player/navigation bar at the bottom in compact windows.
-                val sharedPagePadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())
+                val sharedPagePadding = contentPadding
                 CompositionLocalProvider(
                     LocalPullToRefreshEnabled provides false,
                     LocalShelfRowChrome provides DesktopShelfRowChrome,
@@ -4330,7 +4525,12 @@ fun ViolenceDesktopApp() {
                             awaitPointerEventScope {
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.type == PointerEventType.Press && event.buttons.isBackPressed) goBack()
+                                    if (event.type == PointerEventType.Press) {
+                                        when {
+                                            event.buttons.isBackPressed -> goBack()
+                                            event.buttons.isForwardPressed -> goForward()
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -4637,7 +4837,7 @@ fun ViolenceDesktopApp() {
                             // A channel subscription is the account's, so a guest is never shown
                             // the button.
                             onToggleSubscription = if (youtubeSignedIn) ::toggleSubscription else null,
-                            contentPadding = contentPadding,
+                            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
                         )
                         openedCollection?.loading == true -> DesktopPageScaffold(contentPadding) {
                             Box(Modifier.fillMaxSize()) {
@@ -4656,7 +4856,10 @@ fun ViolenceDesktopApp() {
                             onLoadMore = ::loadMoreCollectionSongs,
                             onRename = { overlays.rename = true }.takeIf { openedCollection?.owned == true },
                             onShare = openedCollection
-                                ?.takeIf { it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST }
+                                ?.takeIf {
+                                    (it.type == BrowseType.ALBUM || it.type == BrowseType.PLAYLIST) &&
+                                        !DesktopSmartPlaylists.isSmartPlaylist(it.browseId)
+                                }
                                 ?.let { collection -> { shareCollection(collection) } },
                             onDelete = { overlays.delete = true }.takeIf { openedCollection?.owned == true },
                             onReorder = { overlays.reorder = true }.takeIf {
@@ -4680,9 +4883,10 @@ fun ViolenceDesktopApp() {
                             onDownload = ::downloadSong,
                             downloadedIds = downloads.map(Song::videoId).toSet(),
                             downloadInProgress = downloadInProgress,
+                            signedIn = youtubeSignedIn,
                             contentPadding = contentPadding,
                         )
-                        destination == DesktopDestination.LISTEN_NOW -> HomeScreen(
+                        destination == DesktopDestination.HOME -> HomeScreen(
                             state = homeState,
                             listState = homeListState,
                             onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
@@ -4691,7 +4895,8 @@ fun ViolenceDesktopApp() {
                             onRefresh = ::loadHome,
                             pullState = rememberPullToRefreshState(),
                             contentPadding = sharedPagePadding,
-                            title = null,
+                            title = DesktopStrings["home", "Home"],
+                            showTitleWordmark = false,
                             signedIn = youtubeSignedIn,
                             onSignIn = { overlays.accounts = true },
                             onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) },
@@ -4699,8 +4904,43 @@ fun ViolenceDesktopApp() {
                             loadingMore = homeLoadingMore,
                             recentlyPlayedLoading = homeRecentsLoading,
                             leadHero = false,
+                            currentSong = playback.song,
+                            isPlaying = playback.isPlaying,
+                            topPicks = topPicks,
+                            topPicksLoading = topPicksLoading,
+                            listenerName = activeAccount?.name,
+                            onTopPickClick = ::openTopPick,
+                            onTopPickLongPress = { pick ->
+                                pick.browseId?.let { id ->
+                                    openCollection(
+                                        browseId = id,
+                                        fallback = BrowseItem(
+                                            browseId = id,
+                                            title = pick.title,
+                                            subtitle = pick.artistName.orEmpty(),
+                                            thumbnailUrl = pick.images.firstOrNull(),
+                                            type = BrowseType.ALBUM,
+                                        ),
+                                    )
+                                }
+                            },
+                            onMoodClick = ::playMood,
+                            onMoodsShowAll = { selectDestination(DesktopDestination.MOODS_ALL) },
+                            artworkMotion = animatedCanvas,
+                            onRecentsHeaderClick = { selectDestination(DesktopDestination.RECENTLY_PLAYED) },
                         )
-                        destination == DesktopDestination.EXPLORE && selectedMoodGenre != null -> Column(Modifier.fillMaxSize()) {
+                        destination == DesktopDestination.MOODS_ALL -> Column(
+                            Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding()),
+                        ) {
+                            DesktopPageHeader(title = DesktopStrings["find_your_mood", "Find Your Mood"])
+                            MoodGridPage(
+                                gridState = rememberLazyGridState(),
+                                onClick = ::playMood,
+                                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        destination == DesktopDestination.NEW && selectedMoodGenre != null -> Column(Modifier.fillMaxSize()) {
                             MoodGenrePlaylistsScreen(
                                 title = selectedMoodGenre!!.title,
                                 state = moodGenreShelves,
@@ -4710,11 +4950,11 @@ fun ViolenceDesktopApp() {
                                     moodGenreShelves = UiState.Loading
                                     moodGenreReloads++
                                 },
-                                contentPadding = PaddingValues(bottom = sharedPagePadding.calculateBottomPadding()),
+                                contentPadding = sharedPagePadding,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        destination == DesktopDestination.EXPLORE -> ExploreScreen(
+                        destination == DesktopDestination.NEW -> ExploreScreen(
                             state = exploreState,
                             listState = exploreListState,
                             onCategoryClick = ::openMoodGenre,
@@ -4723,7 +4963,8 @@ fun ViolenceDesktopApp() {
                             onRefresh = { exploreReloads++ },
                             pullState = rememberPullToRefreshState(),
                             contentPadding = sharedPagePadding,
-                            showTitle = false,
+                            showTitle = true,
+                            title = "New",
                         )
                         destination == DesktopDestination.SEARCH -> SearchScreen(
                             query = query,
@@ -4815,10 +5056,13 @@ fun ViolenceDesktopApp() {
                             onHistoryClear = DesktopSearchHistory::clear,
                             onTypeaheadLongPress = ::openMenu,
                             contentPadding = sharedPagePadding,
-                            topPadding = 0.dp,
-                            showField = false,
+                            topPadding = contentPadding.calculateTopPadding(),
+                            showField = true,
+                            showTitle = true,
                         )
-                        destination == DesktopDestination.LIBRARY && libraryShowAll != null -> Column(Modifier.fillMaxSize()) {
+                        destination == DesktopDestination.LIBRARY && libraryShowAll != null -> Column(
+                            Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding()),
+                        ) {
                             // The phone keeps the grid's sort beside it, in the bar above; here it sits
                             // at the end of the row the way back is on.
                             Row(
@@ -4886,9 +5130,9 @@ fun ViolenceDesktopApp() {
                             contentPadding = sharedPagePadding,
                             links = libraryLinks,
                             deviceItems = libraryDeviceItems,
-                            showTitle = false,
+                            showTitle = true,
                         )
-                        destination == DesktopDestination.HISTORY -> DesktopHistoryPage(
+                        destination == DesktopDestination.RECENTLY_PLAYED -> DesktopHistoryPage(
                             // The account's history when there is one, and what
                             // this computer played when there is not.
                             history = remoteHistory.ifEmpty { history },
@@ -4899,6 +5143,56 @@ fun ViolenceDesktopApp() {
                             downloadInProgress = downloadInProgress,
                             contentPadding = contentPadding,
                             menu = { song -> songMenu(song) },
+                        )
+                        destination == DesktopDestination.LIBRARY_ARTISTS -> DesktopLibraryArtistsPage(
+                            libraryState = libraryState,
+                            onOpenArtist = { item -> openLibraryItem(item) },
+                            onRetry = ::reloadLibrary,
+                            contentPadding = contentPadding,
+                        )
+                        destination == DesktopDestination.LIBRARY_ALBUMS -> DesktopLibraryAlbumsPage(
+                            libraryState = libraryState,
+                            onOpenAlbum = { item -> openLibraryItem(item) },
+                            onRetry = ::reloadLibrary,
+                            contentPadding = contentPadding,
+                        )
+                        destination == DesktopDestination.LIBRARY_SONGS -> DesktopLibrarySongsPage(
+                            libraryState = libraryState,
+                            likedIds = likedIds,
+                            downloadedIds = downloads.map(Song::videoId).toSet(),
+                            downloadInProgress = downloadInProgress,
+                            onPlaySongs = { songs, index ->
+                                playSongs(songs, index, DesktopQueueSource("Songs", PlaybackSourceType.BROWSE))
+                            },
+                            onShuffleSongs = { songs ->
+                                playSongs(songs.shuffled(), 0, DesktopQueueSource("Songs", PlaybackSourceType.BROWSE))
+                            },
+                            onToggleLike = ::toggleLike,
+                            onDownload = ::downloadSong,
+                            onAddToPlaylist = { playlistTarget = it },
+                            onRetry = ::reloadLibrary,
+                            menu = { song -> songMenu(song) },
+                            contentPadding = contentPadding,
+                        )
+                        destination == DesktopDestination.MADE_FOR_YOU -> DesktopMadeForYouPage(
+                            state = madeForYouState,
+                            onItemClick = { item -> openShelfItem(item, "Made for You") },
+                            onRetry = { madeForYouReloads++ },
+                            contentPadding = contentPadding,
+                        )
+                        destination == DesktopDestination.ALL_PLAYLISTS -> DesktopAllPlaylistsPage(
+                            signedIn = youtubeSignedIn,
+                            libraryState = libraryState,
+                            localPlaylists = playlists,
+                            onOpenAccountPlaylist = { openShelfItem(it, PLAYLISTS_SHELF) },
+                            onOpenLocalPlaylist = ::openPlaylist,
+                            onOpenSmartPlaylist = ::openSmartPlaylist,
+                            onNewPlaylist = { overlays.playlistDialog = true },
+                            onImportSpotify = { spotifyImportOpen = true },
+                            onSignIn = { overlays.accounts = true },
+                            onRetry = ::reloadLibrary,
+                            onMenuSong = ::openMenu,
+                            contentPadding = contentPadding,
                         )
                         destination == DesktopDestination.DOWNLOADS -> Box(Modifier.fillMaxSize()) {
                             DesktopDownloadsPage(
@@ -4938,366 +5232,6 @@ fun ViolenceDesktopApp() {
 }
 
 @Composable
-private fun DesktopTopBar(
-    compact: Boolean,
-    song: Song?,
-    isPlaying: Boolean,
-    isLoading: Boolean,
-    previousEnabled: Boolean,
-    progressProvider: () -> Float,
-    volume: Float,
-    shuffle: Boolean,
-    repeatMode: DesktopRepeatMode,
-    onPlayPause: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onShuffleChange: (Boolean) -> Unit,
-    onRepeatModeChange: (DesktopRepeatMode) -> Unit,
-    onOpenNowPlaying: () -> Unit,
-    onVolumeChange: (Float) -> Unit,
-    onOpenAudioOutput: () -> Unit,
-    onOpenLyrics: () -> Unit,
-    onOpenQueue: () -> Unit,
-    /** Which of the two the column beside the page is showing, lit on its button. */
-    sidePanel: DesktopSidePanel?,
-    accountAvatar: String?,
-    onOpenAccounts: () -> Unit,
-    /** The app's one way back — every page's own arrow was folded into this. */
-    canGoBack: Boolean,
-    onBack: () -> Unit,
-    onOpenReceive: (() -> Unit)? = null,
-    onOpenProfile: (() -> Unit)? = null,
-) {
-    val titleBarEnabled by DesktopTitleBarSetting.enabled.collectAsState()
-    val inlineCaption = DesktopPlatform.drawsOwnWindowFrame && !titleBarEnabled
-    // The same claim the player's scrubber runs through an Automix blend, but breathing slowly and
-    // gently rather than strobing on the beat — the desktop's calm reading of a mix.
-    val mixBlend = DesktopPlayerSettings.smartMixBlend.collectAsState()
-    val reduceAnimation by DesktopPlayerSettings.reduceAnimation.collectAsState()
-    val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation, slow = true)
-
-    // Apple Music uses one calm strip for both player controls and window furniture. The left
-    // sidebar owns the traffic lights; the rest is a balanced transport / now-playing / utility
-    // layout with deliberately smaller glyphs than the phone player.
-    DesktopTitleBarDragArea(Modifier.fillMaxWidth().height(64.dp)) {
-        Box(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            // The window's own buttons live at the head of the sidebar; a compact window has no
-            // sidebar, so there they lead this bar instead.
-            if (compact && inlineCaption) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .desktopWindowGlass(DesktopChromeEdge.BOTTOM)
-                        .padding(start = if (DesktopPlatform.isMac) 16.dp else 10.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    DesktopWindowButtons()
-                }
-            }
-            Row(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .desktopWindowGlass(DesktopChromeEdge.BOTTOM)
-                    .padding(start = 14.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // The mark leads the player's own controls, now that the sidebar runs to the top.
-                Image(
-                    painter = painterResource(Res.drawable.logo_mark),
-                    contentDescription = "Violence",
-                    modifier = Modifier.size(width = 28.dp, height = 18.dp),
-                )
-                Spacer(Modifier.width(14.dp))
-                DesktopToolbarButton(onClick = onBack, enabled = canGoBack, size = 32.dp) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.ArrowBack,
-                        DesktopStrings["back", "Back"],
-                        tint = if (canGoBack) Color.White else DesktopSecondary.copy(alpha = 0.40f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                if (!compact) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DesktopToolbarButton(onClick = { onShuffleChange(!shuffle) }, size = 32.dp) {
-                            Icon(
-                                ViolenceIcons.Shuffle,
-                                DesktopStrings["shuffle", "Shuffle"],
-                                tint = if (shuffle) DesktopAccent else DesktopSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        DesktopToolbarButton(onClick = onPrevious, enabled = previousEnabled, size = 32.dp) {
-                            Icon(
-                                Icons.Rounded.FastRewind,
-                                DesktopStrings["widget_previous", "Previous"],
-                                tint = if (previousEnabled) Color.White else DesktopSecondary.copy(alpha = 0.40f),
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                        DesktopToolbarButton(onClick = onPlayPause, size = 32.dp) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = Color.White,
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(
-                                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    if (isPlaying) "Pause" else "Play",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(23.dp),
-                                )
-                            }
-                        }
-                        DesktopToolbarButton(onClick = onNext, size = 32.dp) {
-                            Icon(
-                                Icons.Rounded.FastForward,
-                                DesktopStrings["widget_next", "Next"],
-                                tint = Color.White,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                        DesktopToolbarButton(
-                            onClick = { onRepeatModeChange(repeatMode.next()) },
-                            size = 32.dp,
-                        ) {
-                            val tint = if (repeatMode != DesktopRepeatMode.OFF) DesktopAccent else DesktopSecondary
-                            if (repeatMode == DesktopRepeatMode.ONE) {
-                                Text(
-                                    "1",
-                                    color = tint,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.semantics { contentDescription = "Repeat one" },
-                                )
-                            } else {
-                                Icon(
-                                    ViolenceIcons.Repeat,
-                                    "Repeat ${repeatMode.label()}",
-                                    tint = tint,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    Box(
-                        Modifier.weight(1f).padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val styleState = LocalViolenceStyle.current
-                        val tokens = LocalViolenceAccent.current
-                        val pillShape = RoundedCornerShape(12.dp)
-                        val pillBg = if (styleState.enabled) {
-                            val alpha = if (styleState.reduceTransparency) 0.88f else 0.44f
-                            Color(ViolenceChromeColors.tint(tokens.accent, alpha))
-                        } else {
-                            Color(0xD0181822)
-                        }
-                        val rimBrush = Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.28f),
-                                if (styleState.enabled && !tokens.neutral) Color(tokens.accent).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f),
-                            ),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .widthIn(min = 300.dp, max = 520.dp)
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .desktopFrosted(pillBg, tintAlpha = 0.44f)
-                                .border(0.75.dp, rimBrush, pillShape)
-                                .clip(pillShape)
-                                .clickable(onClick = onOpenNowPlaying)
-                                .then(if (isPlaying && styleState.enabled) Modifier.violenceCapsuleGlowFor(styleState, tokens, cornerRadius = 12.dp) else Modifier),
-                        ) {
-                            Box(Modifier.fillMaxSize()) {
-                                if (song == null) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            ViolenceIcons.MusicNote,
-                                            DesktopStrings["playback_channel_name", "Now playing"],
-                                            tint = DesktopSecondary.copy(alpha = 0.65f),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                } else {
-                                    Row(
-                                        Modifier
-                                            .fillMaxSize()
-                                            .padding(start = 4.dp, end = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        DesktopArtwork(
-                                            song.thumbnailUrl,
-                                            Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(8.dp)),
-                                            px = ROW_ART_PX,
-                                        )
-                                        Column(
-                                            Modifier
-                                                .weight(1f)
-                                                .padding(horizontal = 10.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            Text(
-                                                song.title,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                            Text(
-                                                song.artist,
-                                                color = DesktopSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        }
-                                        if (isPlaying) {
-                                            Icon(
-                                                Icons.Rounded.GraphicEq,
-                                                contentDescription = null,
-                                                tint = if (styleState.enabled && !tokens.neutral) Color(tokens.accent) else Color.White,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    }
-                                    // Sleek progress bar at the bottom with audio glow
-                                    Box(
-                                        Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth()
-                                            .height(2.5.dp)
-                                            .drawBehind {
-                                                val base = progressProvider().coerceIn(0f, 1f)
-                                                val fraction = base + (1f - base) * mixPulse.cover
-                                                val progressColor = if (styleState.enabled && !tokens.neutral) Color(tokens.accent) else Color.White
-                                                // Inactive track
-                                                drawRect(
-                                                    color = Color.White.copy(alpha = 0.08f),
-                                                    size = size,
-                                                )
-                                                // Active fill with pulse
-                                                drawRect(
-                                                    color = progressColor.copy(alpha = mixPulse.alpha(0.85f)),
-                                                    size = Size(size.width * fraction, size.height),
-                                                )
-                                            },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(1.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Rounded.VolumeUp,
-                        DesktopStrings["d_volume", "Volume"],
-                        tint = DesktopSecondary,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    DesktopThinSlider(
-                        value = volume,
-                        onValueChange = onVolumeChange,
-                        idleHeight = 4.dp,
-                        activeHeight = 8.dp,
-                        modifier = Modifier.width(78.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    DesktopToolbarButton(onClick = onOpenAudioOutput, size = 32.dp) {
-                        Icon(
-                            Icons.Rounded.Headphones,
-                            DesktopStrings["audio_output", "Audio output"],
-                            tint = DesktopSecondary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    DesktopToolbarButton(onClick = onOpenLyrics, size = 32.dp) {
-                        Icon(
-                            ViolenceIcons.LyricsQuote,
-                            DesktopStrings["lyrics", "Lyrics"],
-                            tint = if (sidePanel == DesktopSidePanel.LYRICS) Color.White else DesktopSecondary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    DesktopToolbarButton(onClick = onOpenQueue, size = 32.dp) {
-                        Icon(
-                            ViolenceIcons.Queue,
-                            DesktopStrings["queue", "Queue"],
-                            tint = if (sidePanel == DesktopSidePanel.QUEUE) Color.White else DesktopSecondary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    DesktopToolbarButton(
-                        onClick = { DesktopMiniPlayerManager.toggle() },
-                        size = 32.dp,
-                    ) {
-                        Icon(
-                            Icons.Rounded.PictureInPictureAlt,
-                            "Mini Player (Ctrl+M)",
-                            tint = DesktopSecondary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    if (onOpenReceive != null) {
-                        DesktopToolbarButton(onClick = onOpenReceive, size = 32.dp) {
-                            Icon(
-                                Icons.Rounded.ContentPaste,
-                                "Receive link",
-                                tint = DesktopSecondary,
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
-                    }
-                    val userProfile by DesktopProfileManager.profile.collectAsState()
-                    if (userProfile != null && onOpenProfile != null) {
-                        Box(
-                            Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .desktopHoverWash(restAlpha = 0.12f, hoverAlpha = 0.2f)
-                                .clickable(onClick = onOpenProfile),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            ProfileAvatar(
-                                avatarId = userProfile!!.avatarId,
-                                color = userProfile!!.color,
-                                name = userProfile!!.displayName,
-                                size = 26.dp,
-                            )
-                        }
-                    }
-                    DesktopAccountButton(avatar = accountAvatar, onClick = onOpenAccounts)
-                }
-            }
-            }
-            HorizontalDivider(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                thickness = 1.dp,
-                color = desktopChromeDivider(),
-            )
-        }
-    }
-}
-
-@Composable
 internal fun DesktopToolbarButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
@@ -5320,621 +5254,6 @@ internal fun DesktopToolbarButton(
 }
 
 @Composable
-private fun DesktopSidebar(
-    destination: DesktopDestination,
-    settingsOpen: Boolean,
-    accountPlaylists: List<ShelfItem>,
-    localPlaylists: List<DesktopPlaylist>,
-    openedCollectionId: String?,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSearch: () -> Unit,
-    onDestinationSelected: (DesktopDestination) -> Unit,
-    onOpenAccountPlaylist: (ShelfItem) -> Unit,
-    onOpenLocalPlaylist: (DesktopPlaylist) -> Unit,
-    onOpenSettings: () -> Unit,
-    onPlayAccountPlaylist: (ShelfItem, Boolean) -> Unit = { _, _ -> },
-    onQueueAccountPlaylist: (ShelfItem, Boolean) -> Unit = { _, _ -> },
-    onDownloadAccountPlaylist: (ShelfItem) -> Unit = {},
-    onShareAccountPlaylist: (ShelfItem) -> Unit = {},
-    onRenameAccountPlaylist: (ShelfItem) -> Unit = {},
-    onDeleteAccountPlaylist: (ShelfItem) -> Unit = {},
-    onPlayLocalPlaylist: (DesktopPlaylist, Boolean) -> Unit = { _, _ -> },
-    onQueueLocalPlaylist: (DesktopPlaylist, Boolean) -> Unit = { _, _ -> },
-    onDownloadLocalPlaylist: (DesktopPlaylist) -> Unit = {},
-    onRenameLocalPlaylist: (DesktopPlaylist) -> Unit = {},
-    onDeleteLocalPlaylist: (DesktopPlaylist) -> Unit = {},
-    /** Search was picked: the sidebar's box is the page's field, so it takes the focus. */
-    focusSearch: Boolean,
-    onSearchFocused: () -> Unit,
-) {
-    val searchFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(focusSearch) {
-        if (focusSearch) {
-            runCatching { searchFocusRequester.requestFocus() }
-            onSearchFocused()
-        }
-    }
-    val windowInfo = LocalWindowInfo.current
-    var searchFocused by remember { mutableStateOf(false) }
-    var restoreSearchFocus by remember { mutableStateOf(false) }
-
-    LaunchedEffect(windowInfo.isWindowFocused) {
-        if (!windowInfo.isWindowFocused) {
-            restoreSearchFocus = searchFocused
-        } else if (restoreSearchFocus) {
-            // Let the desktop window finish its activation before asking Compose to put the native
-            // text input target back in focus.
-            yield()
-            searchFocusRequester.requestFocus()
-            restoreSearchFocus = false
-        }
-    }
-
-    val titleBarEnabled by DesktopTitleBarSetting.enabled.collectAsState()
-    val inlineCaption = DesktopPlatform.drawsOwnWindowFrame && !titleBarEnabled
-    // Rows the listener has tucked away; keyed the same way the sidebar lists them.
-    val hiddenSidebar by DesktopSidebarVisibility.hidden.collectAsState()
-    Box(
-        Modifier
-            .width(220.dp)
-            .fillMaxHeight()
-            .desktopWindowGlass(DesktopChromeEdge.END, fade = 0.07f),
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            // The sidebar runs to the top of the window, so its head is the window's caption: the
-            // three buttons, and room to take hold of the window by.
-            if (inlineCaption) {
-                DesktopTitleBarDragArea(Modifier.fillMaxWidth().height(SIDEBAR_CAPTION_HEIGHT)) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(start = if (DesktopPlatform.isMac) 16.dp else 10.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        DesktopWindowButtons()
-                    }
-                }
-            }
-        Column(
-            Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = if (inlineCaption) 4.dp else 16.dp, bottom = 16.dp),
-        ) {
-            DesktopSearchField(
-                query = query,
-                onQueryChange = onQueryChange,
-                onSearch = onSearch,
-                focusRequester = searchFocusRequester,
-                onFocusChanged = { searchFocused = it },
-            )
-            Spacer(Modifier.height(20.dp))
-            DesktopSidebarItem(ViolenceIcons.Home, DesktopStrings["home", "Home"], destination == DesktopDestination.LISTEN_NOW) {
-                onDestinationSelected(DesktopDestination.LISTEN_NOW)
-            }
-            DesktopSidebarItem(ViolenceIcons.Explore, "Explore", destination == DesktopDestination.EXPLORE) {
-                onDestinationSelected(DesktopDestination.EXPLORE)
-            }
-            DesktopSidebarItem(ViolenceIcons.Library, "Library", destination == DesktopDestination.LIBRARY) {
-                onDestinationSelected(DesktopDestination.LIBRARY)
-            }
-            DesktopSidebarItem(ViolenceIcons.Search, "Search", destination == DesktopDestination.SEARCH) {
-                onDestinationSelected(DesktopDestination.SEARCH)
-            }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = desktopChromeDivider())
-            Spacer(Modifier.height(12.dp))
-            if (HISTORY_KEY !in hiddenSidebar) {
-                DesktopSidebarItem(
-                    ViolenceIcons.Clock,
-                    "History",
-                    destination == DesktopDestination.HISTORY,
-                    onClick = { onDestinationSelected(DesktopDestination.HISTORY) },
-                    onHide = { DesktopSidebarVisibility.hide(HISTORY_KEY, "History") },
-                )
-            }
-            val queued by DesktopDownloadQueue.active.collectAsState()
-            if (DOWNLOADS_KEY !in hiddenSidebar) {
-                DesktopSidebarItem(
-                    ViolenceIcons.Download,
-                    if (queued.isEmpty()) "Downloads" else "Downloads · ${queued.size}",
-                    destination == DesktopDestination.DOWNLOADS,
-                    onClick = { onDestinationSelected(DesktopDestination.DOWNLOADS) },
-                    onHide = { DesktopSidebarVisibility.hide(DOWNLOADS_KEY, "Downloads") },
-                )
-            }
-            if (LOCAL_MUSIC_KEY !in hiddenSidebar) {
-                DesktopSidebarItem(
-                    ViolenceIcons.Library,
-                    "Local Music",
-                    destination == DesktopDestination.LOCAL_MUSIC,
-                    onClick = { onDestinationSelected(DesktopDestination.LOCAL_MUSIC) },
-                    onHide = { DesktopSidebarVisibility.hide(LOCAL_MUSIC_KEY, "Local Music") },
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = desktopChromeDivider())
-            Spacer(Modifier.height(12.dp))
-            val visibleAccount = accountPlaylists.filterNot { "account:${it.browseId}" in hiddenSidebar }
-            val visibleLocal = localPlaylists.filterNot { "local:${it.id}" in hiddenSidebar }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(bottom = 8.dp),
-            ) {
-                items(visibleAccount, key = { "account:${it.browseId}" }) { playlist ->
-                    DesktopSidebarItem(
-                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                        label = playlist.title,
-                        selected = openedCollectionId == playlist.browseId,
-                        onClick = { onOpenAccountPlaylist(playlist) },
-                        onHide = {
-                            DesktopSidebarVisibility.hide("account:${playlist.browseId}", playlist.title)
-                        },
-                        menuContent = { onDismiss ->
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["play", "Play"]) },
-                                leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onPlayAccountPlaylist(playlist, false)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["shuffle", "Shuffle"]) },
-                                leadingIcon = { Icon(ViolenceIcons.Shuffle, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onPlayAccountPlaylist(playlist, true)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["play_next", "Play next"]) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onQueueAccountPlaylist(playlist, true)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["add_to_queue", "Add to queue"]) },
-                                leadingIcon = { Icon(ViolenceIcons.Queue, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onQueueAccountPlaylist(playlist, false)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["download_all", "Download all"]) },
-                                leadingIcon = { Icon(ViolenceIcons.Download, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onDownloadAccountPlaylist(playlist)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["share", "Copy link"]) },
-                                leadingIcon = { Icon(Icons.Rounded.Share, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onShareAccountPlaylist(playlist)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["rename", "Rename"]) },
-                                leadingIcon = { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onRenameAccountPlaylist(playlist)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["delete", "Delete"]) },
-                                leadingIcon = { Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onDeleteAccountPlaylist(playlist)
-                                },
-                            )
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["hide_from_sidebar", "Hide from sidebar"]) },
-                                leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    DesktopSidebarVisibility.hide("account:${playlist.browseId}", playlist.title)
-                                },
-                            )
-                        },
-                    )
-                }
-                items(visibleLocal, key = { "local:${it.id}" }) { playlist ->
-                    DesktopSidebarItem(
-                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                        label = playlist.title,
-                        selected = openedCollectionId == playlist.id,
-                        onClick = { onOpenLocalPlaylist(playlist) },
-                        onHide = { DesktopSidebarVisibility.hide("local:${playlist.id}", playlist.title) },
-                        menuContent = { onDismiss ->
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["play", "Play"]) },
-                                leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onPlayLocalPlaylist(playlist, false)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["shuffle", "Shuffle"]) },
-                                leadingIcon = { Icon(ViolenceIcons.Shuffle, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onPlayLocalPlaylist(playlist, true)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["play_next", "Play next"]) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onQueueLocalPlaylist(playlist, true)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["add_to_queue", "Add to queue"]) },
-                                leadingIcon = { Icon(ViolenceIcons.Queue, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onQueueLocalPlaylist(playlist, false)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["download_all", "Download all"]) },
-                                leadingIcon = { Icon(ViolenceIcons.Download, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onDownloadLocalPlaylist(playlist)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["rename", "Rename"]) },
-                                leadingIcon = { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onRenameLocalPlaylist(playlist)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["delete", "Delete"]) },
-                                leadingIcon = { Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    onDeleteLocalPlaylist(playlist)
-                                },
-                            )
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
-                            DropdownMenuItem(
-                                text = { Text(DesktopStrings["hide_from_sidebar", "Hide from sidebar"]) },
-                                leadingIcon = { Icon(Icons.Rounded.VisibilityOff, null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    onDismiss()
-                                    DesktopSidebarVisibility.hide("local:${playlist.id}", playlist.title)
-                                },
-                            )
-                        },
-                    )
-                }
-                if (visibleAccount.isEmpty() && visibleLocal.isEmpty()) {
-                    item {
-                        Text(
-                            "Your playlists will appear here",
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
-                            color = DesktopSecondary.copy(alpha = 0.68f),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(color = desktopChromeDivider())
-            Spacer(Modifier.height(8.dp))
-            if (hiddenSidebar.isNotEmpty()) {
-                DesktopSidebarRestoreRow(hiddenSidebar)
-            }
-            DesktopSidebarItem(Icons.Rounded.Settings, "Settings", settingsOpen) {
-                onOpenSettings()
-            }
-        }
-        }
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(desktopChromeDivider()),
-        )
-    }
-}
-
-@Composable
-private fun DesktopSidebarItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    selected: Boolean,
-    /** When set, a right-click offers to hide the row — see [DesktopSidebarVisibility]. */
-    onHide: (() -> Unit)? = null,
-    menuContent: (@Composable ColumnScope.(onDismiss: () -> Unit) -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val style = LocalViolenceStyle.current
-    val tokens = LocalViolenceAccent.current
-    var menuOpen by remember { mutableStateOf(false) }
-    val itemBg = if (selected) {
-        if (style.enabled) Color(tokens.accentSoft)
-        else Color.White.copy(alpha = 0.12f)
-    } else Color.Transparent
-    val iconTint = if (selected) {
-        if (style.enabled) Color(tokens.accent) else DesktopAccent
-    } else DesktopSecondary
-    val hasMenu = menuContent != null || onHide != null
-    val sidebarShape = RoundedCornerShape(10.dp)
-    val itemRim = if (selected) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.22f),
-                if (style.enabled && !tokens.neutral) Color(tokens.accent).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
-            ),
-        )
-    } else null
-    Box {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .desktopHoverFill()
-                .clip(sidebarShape)
-                .background(itemBg)
-                .then(if (itemRim != null) Modifier.border(0.75.dp, itemRim, sidebarShape) else Modifier)
-                .then(if (selected && style.enabled) Modifier.violenceCapsuleGlowFor(style, tokens, cornerRadius = 10.dp) else Modifier)
-                .clickable(onClick = onClick)
-                .then(
-                    if (!hasMenu) Modifier
-                    else Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                                    menuOpen = true
-                                    event.changes.forEach { it.consume() }
-                                }
-                            }
-                        }
-                    },
-                )
-                .padding(horizontal = 9.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, label, tint = iconTint, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(
-                label,
-                color = if (selected) Color.White else DesktopSecondary,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (hasMenu) {
-            val menuShape = RoundedCornerShape(12.dp)
-            val menuRim = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.24f),
-                    if (style.enabled && !tokens.neutral) Color(tokens.accent).copy(alpha = 0.20f) else Color.White.copy(alpha = 0.05f),
-                ),
-            )
-            DropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                shape = menuShape,
-                containerColor = Color(0xF216161F),
-                border = BorderStroke(0.75.dp, menuRim),
-            ) {
-                if (menuContent != null) {
-                    menuContent { menuOpen = false }
-                } else if (onHide != null) {
-                    DropdownMenuItem(
-                        text = { Text(DesktopStrings["hide_from_sidebar", "Hide from sidebar"]) },
-                        onClick = {
-                            menuOpen = false
-                            onHide()
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** The secondary destinations that can be tucked away, by the key they hide under. */
-private const val HISTORY_KEY = "dest:HISTORY"
-private const val DOWNLOADS_KEY = "dest:DOWNLOADS"
-private const val LOCAL_MUSIC_KEY = "dest:LOCAL_MUSIC"
-
-/**
- * The "N hidden" row that brings tucked-away rows back: a menu of everything
- * hidden, each restoring on its own, plus a "Show all". Only drawn while
- * something is hidden, so an ordinary sidebar never shows it.
- */
-@Composable
-private fun DesktopSidebarRestoreRow(hidden: Map<String, String>) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .desktopHoverFill()
-                .clip(RoundedCornerShape(7.dp))
-                .clickable { open = true }
-                .padding(horizontal = 9.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Rounded.RemoveCircleOutline,
-                null,
-                tint = DesktopSecondary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                DesktopStrings.format("n_hidden", hidden.size, fallback = "%1\$d hidden"),
-                color = DesktopSecondary,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            hidden.forEach { (key, label) ->
-                DropdownMenuItem(
-                    text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    onClick = {
-                        DesktopSidebarVisibility.show(key)
-                        if (DesktopSidebarVisibility.hidden.value.isEmpty()) open = false
-                    },
-                )
-            }
-            if (hidden.size > 1) {
-                DropdownMenuItem(
-                    text = { Text(DesktopStrings["show_all", "Show all"]) },
-                    onClick = {
-                        DesktopSidebarVisibility.showAll()
-                        open = false
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DesktopBottomChrome(
-    compact: Boolean,
-    destination: DesktopDestination,
-    song: Song?,
-    isPlaying: Boolean,
-    onDestinationSelected: (DesktopDestination) -> Unit,
-    onExpand: () -> Unit,
-    onPlayPause: () -> Unit,
-    onNext: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (compact && song != null) {
-            DesktopMiniPlayer(
-                song = song,
-                isPlaying = isPlaying,
-                onExpand = onExpand,
-                onPlayPause = onPlayPause,
-                onNext = onNext,
-            )
-        }
-        DesktopFloatingNavigation(destination, onDestinationSelected)
-    }
-}
-
-@Composable
-private fun DesktopFloatingNavigation(
-    destination: DesktopDestination,
-    onDestinationSelected: (DesktopDestination) -> Unit,
-) {
-    val tabs = listOf(
-        DesktopDestination.LISTEN_NOW to (ViolenceIcons.Play to "Play"),
-        DesktopDestination.EXPLORE to (ViolenceIcons.Explore to "Explore"),
-        DesktopDestination.LIBRARY to (ViolenceIcons.Library to "Library"),
-        DesktopDestination.SEARCH to (ViolenceIcons.Search to "Search"),
-    )
-    val selected = tabs.firstOrNull { it.first == destination }?.first ?: DesktopDestination.LIBRARY
-    val shape = RoundedCornerShape(percent = 50)
-    Surface(
-        modifier = Modifier
-            .widthIn(max = 440.dp)
-            .fillMaxWidth()
-            .clip(shape)
-            .desktopBarGlass(shape),
-        shape = shape,
-        color = Color.Transparent,
-        tonalElevation = 0.dp,
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val style = LocalViolenceStyle.current
-            val tokens = LocalViolenceAccent.current
-            tabs.forEach { (item, iconAndLabel) ->
-                val isSelected = item == selected
-                val navBg = if (isSelected) {
-                    if (style.enabled) Color(tokens.accentSoft)
-                    else DesktopAccent.copy(alpha = 0.18f)
-                } else Color.Transparent
-                val navTint = if (isSelected) {
-                    if (style.enabled) Color(tokens.accent) else DesktopAccent
-                } else DesktopSecondary
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(navBg)
-                        .then(if (isSelected && style.enabled) Modifier.violenceCapsuleGlowFor(style, tokens) else Modifier)
-                        .clickable { onDestinationSelected(item) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(iconAndLabel.first, iconAndLabel.second, tint = navTint, modifier = Modifier.size(20.dp))
-                    Text(iconAndLabel.second, color = if (isSelected) Color.White else DesktopSecondary, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DesktopMiniPlayer(
-    song: Song,
-    isPlaying: Boolean,
-    onExpand: () -> Unit,
-    onPlayPause: () -> Unit,
-    onNext: () -> Unit,
-) {
-    val shape = RoundedCornerShape(percent = 50)
-    Row(
-        Modifier
-            .widthIn(max = 440.dp)
-            .fillMaxWidth()
-            .clip(shape)
-            .desktopBarGlass(shape)
-            .clickable(onClick = onExpand)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DesktopArtwork(song.thumbnailUrl, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)), px = ROW_ART_PX)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-            Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = onPlayPause) {
-            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.White)
-        }
-        IconButton(onClick = onNext) {
-            Icon(Icons.Rounded.FastForward, DesktopStrings["widget_next", "Next"], tint = Color.White)
-        }
-    }
-}
-
-@Composable
 internal fun DesktopSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
@@ -5945,31 +5264,33 @@ internal fun DesktopSearchField(
     placeholder: String = "Search",
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val searchShape = RoundedCornerShape(10.dp)
+    val searchShape = RoundedCornerShape(percent = 50)
+    val style = LocalViolenceStyle.current
+    val tokens = LocalViolenceAccent.current
+    val activeAccent = if ((style.enabled || style.pixelfall) && !tokens.neutral) Color(tokens.accent) else Color.White
     val rimBrush = if (isFocused) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.40f),
-                Color.White.copy(alpha = 0.15f),
+                Color.White.copy(alpha = 0.45f),
+                activeAccent.copy(alpha = 0.35f),
             ),
         )
     } else {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.20f),
-                Color.White.copy(alpha = 0.05f),
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.06f),
             ),
         )
     }
     Box(
         modifier
             .fillMaxWidth()
-            .height(36.dp)
-            .clip(searchShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.75.dp, rimBrush, searchShape)
+            .height(38.dp)
+            .pageGlass(shape = searchShape)
+            .border(if (isFocused) 1.dp else 0.75.dp, rimBrush, searchShape)
             .clickable { focusRequester.requestFocus() }
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         BasicTextField(
@@ -6017,7 +5338,7 @@ internal fun DesktopSearchField(
 }
 
 @Composable
-private fun DesktopFrame(
+internal fun DesktopFrame(
     containerColor: Color,
     modifier: Modifier = Modifier,
     /**
@@ -6035,27 +5356,72 @@ private fun DesktopFrame(
     overlay: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    // Held out here rather than inside the constraints box.
-    val haze = remember { HazeState() }
-    // With a system material active, the window stays clear under its chrome. The app-background
-    // preference decides whether the page and side column also stay clear or retain their solid
-    // gray ground.
+    val liquidGlassOn by DesktopAppearanceSettings.liquidGlass.collectAsState()
+    val enhancedLiquidGlassOn by DesktopAppearanceSettings.enhancedLiquidGlass.collectAsState()
+    val liquidGlassDispersion by DesktopAppearanceSettings.liquidGlassDispersion.collectAsState()
+    val reduceDynamicBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+    val styleState = LocalViolenceStyle.current
+    val glassActive = liquidGlassOn &&
+        !reduceDynamicBlur &&
+        !styleState.reduceTransparency &&
+        isRenderEffectSupported() &&
+        isRuntimeShaderSupported()
+
+    // With a system material active (and Pixelfall/Violence Style off), the window stays clear under
+    // its chrome. When Pixelfall or Violence Style is active, the live shader canvas owns the full
+    // window so floating Liquid Glass panels refract it across the entire frame.
     val material by DesktopWindowBackdrop.active.collectAsState()
     val appBackground by DesktopWindowBackdrop.appBackground.collectAsState()
-    val glass = material != DesktopBackdrop.OFF
+    val glass = material != DesktopBackdrop.OFF && !styleState.pixelfall && !styleState.enabled
     val materialBehindApp = glass && appBackground
     val maximized by DesktopWindowMode.maximized.collectAsState()
     val roundCorners = DesktopPlatform.isMac && !maximized
-    CompositionLocalProvider(LocalDesktopHaze provides haze) {
+
+    val backgroundBackdrop = rememberLayerBackdrop(enabled = glassActive && !glass)
+    val contentBackdrop = rememberLayeredContentBackdrop(
+        enabled = glassActive,
+        floorColor = containerColor,
+        backgroundBackdrop = if (!glass) backgroundBackdrop else null,
+        paintFloor = !glass || !materialBehindApp,
+    )
+    val snapshotBackdrop = rememberSnapshotBackdrop()
+    val stillScope = rememberCoroutineScope()
+    val appStill = remember(snapshotBackdrop, stillScope) { DesktopAppStill(snapshotBackdrop, stillScope) }
+    val occluded by DesktopWindowVisibility.isOccludedOrMinimized.collectAsState()
+    LaunchedEffect(occluded) {
+        if (occluded) {
+            snapshotBackdrop.release()
+            DesktopArtworkCache.trimMemory(8L * 1024 * 1024)
+        }
+    }
+    val frameSink = remember(backgroundBackdrop) { { backgroundBackdrop.requestRefresh() } }
+
+    CompositionLocalProvider(
+        LocalDesktopLiquidGlassEnabled provides liquidGlassOn,
+        com.music.violence.ui.eglass.LocalDesktopEnhancedGlass provides (liquidGlassOn && enhancedLiquidGlassOn),
+        LocalDesktopChromaticAberration provides liquidGlassDispersion,
+        LocalDesktopReduceDynamicBlur provides reduceDynamicBlur,
+        LocalDesktopBackgroundBackdrop provides (if (glassActive && !glass) backgroundBackdrop else null),
+        LocalDesktopContentBackdrop provides (if (glassActive) contentBackdrop else null),
+        LocalDesktopSnapshotBackdrop provides (if (glassActive) snapshotBackdrop else null),
+        LocalDesktopAppStill provides (if (glassActive) appStill else null),
+        LocalPixelfallFrameSink provides (if (glassActive && !glass) frameSink else null),
+        LocalPageGlass provides { shape, onClick ->
+            if (glassActive) Modifier.desktopLiquidPageTile(shape = shape, onClick = onClick) else null
+        },
+    ) {
         Box(
             modifier
                 .fillMaxSize()
                 .then(if (roundCorners) Modifier.clip(RoundedCornerShape(10.dp)) else Modifier)
-                .then(if (glass) Modifier else Modifier.background(containerColor)),
+                .then(if (glass) Modifier else Modifier.background(containerColor))
+                .then(if (glassActive) Modifier.snapshotBackdropSource(snapshotBackdrop) else Modifier),
         ) {
-            // Both sources of the same state: the chrome blurs the backdrop behind it, and the
-            // floating bottom bar blurs the page scrolling under it.
-            if (!glass) Box(Modifier.fillMaxSize().hazeSource(haze)) { backdrop(false) }
+            if (!glass) {
+                Box(Modifier.fillMaxSize().layerBackdrop(backgroundBackdrop)) {
+                    backdrop(false)
+                }
+            }
             Column(Modifier.fillMaxSize()) {
                 // Above everything, and outside the box the rest of the window is drawn in, because
                 // that is what a title bar is.
@@ -6063,13 +5429,9 @@ private fun DesktopFrame(
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val compact = maxWidth < 980.dp
-                        // The sidebar runs the full height of the window, its head the window's
-                        // caption; the player's bar and the page share the column beside it.
                         Row(Modifier.fillMaxSize()) {
                             if (!compact) sidebar()
-                            Column(Modifier.weight(1f).fillMaxHeight()) {
-                            topBar(compact)
-                            Row(Modifier.fillMaxWidth().weight(1f)) {
+                            Row(Modifier.weight(1f).fillMaxHeight()) {
                                 Box(
                                     Modifier
                                         .weight(1f)
@@ -6082,20 +5444,23 @@ private fun DesktopFrame(
                                             },
                                         ),
                                 ) {
-                                    Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                                    Box(Modifier.fillMaxSize().layerBackdrop(contentBackdrop)) {
                                         if (glass) backdrop(materialBehindApp)
                                         content(
                                             PaddingValues(
                                                 start = 0.dp,
                                                 end = 0.dp,
-                                                // Room for the bar that floats over this, so the
-                                                // last row can still be scrolled clear of it.
-                                                bottom = if (compact) 128.dp else 16.dp,
+                                                top = 60.dp,
+                                                // Room for the floating pill / compact chrome over the page.
+                                                bottom = if (compact) 134.dp else 100.dp,
                                             ),
                                         )
                                     }
-                                    if (compact) {
-                                        Box(Modifier.align(Alignment.BottomCenter)) { bottomBar(true) }
+                                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                                        topBar(compact)
+                                    }
+                                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                                        bottomBar(compact)
                                     }
                                 }
                                 Box(
@@ -6109,7 +5474,6 @@ private fun DesktopFrame(
                                             },
                                         ),
                                 ) { trailing() }
-                            }
                             }
                         }
                     }
@@ -6432,7 +5796,7 @@ private data class DesktopNavEntry(
 private const val NAV_HISTORY_LIMIT = 50
 
 /** The strip at the head of the sidebar that holds the window's buttons and can be dragged by. */
-private val SIDEBAR_CAPTION_HEIGHT = 34.dp
+internal val SIDEBAR_CAPTION_HEIGHT = 34.dp
 
 
 @Composable
@@ -6448,24 +5812,28 @@ private fun DesktopHistoryPage(
 ) {
     DesktopPageScaffold(contentPadding) {
         val isCurrentRow = rememberPlayingRowMatcher(history)
-        LazyColumn(
-            contentPadding = pagePadding(start = DesktopPageGutter, end = DesktopPageGutter, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (history.isEmpty()) item { DesktopEmptyPage(ViolenceIcons.Clock, "Nothing played yet", "Songs you play will show up here.") }
-            else items(history, key = Song::videoId) {
-                DesktopSongRow(
-                    song = it,
-                    isCurrent = isCurrentRow(it),
-                    liked = false,
-                    onClick = onSongClick,
-                    onToggleLike = null,
-                    onDownload = onDownload,
-                    onAddToPlaylist = onAddToPlaylist,
-                    downloaded = it.videoId in downloadedIds,
-                    downloadInProgress = it.videoId in downloadInProgress,
-                    menu = menu,
-                )
+        Column(Modifier.fillMaxSize()) {
+            DesktopPageHeader(title = DesktopStrings["history", "Recently Played"])
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = pagePadding(start = DesktopPageGutter, end = DesktopPageGutter, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (history.isEmpty()) item { DesktopEmptyPage(ViolenceIcons.Clock, "Nothing played yet", "Songs you play will show up here.") }
+                else items(history, key = Song::videoId) {
+                    DesktopSongRow(
+                        song = it,
+                        isCurrent = isCurrentRow(it),
+                        liked = false,
+                        onClick = onSongClick,
+                        onToggleLike = null,
+                        onDownload = onDownload,
+                        onAddToPlaylist = onAddToPlaylist,
+                        downloaded = it.videoId in downloadedIds,
+                        downloadInProgress = it.videoId in downloadInProgress,
+                        menu = menu,
+                    )
+                }
             }
         }
     }
@@ -6540,9 +5908,11 @@ private fun DesktopLocalMusicPage(
             .entries.sortedBy { it.key.lowercase() }
     }
     DesktopPageScaffold(contentPadding) {
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = DesktopPageGutter),
-        ) {
+        Column(Modifier.fillMaxSize()) {
+            DesktopPageHeader(title = title, subtitle = subtitle)
+            Column(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = DesktopPageGutter),
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 DesktopSearchField(
                     query = searchQuery,
@@ -6590,6 +5960,7 @@ private fun DesktopLocalMusicPage(
                 0 -> DesktopLibrarySongContent(filteredSongs, view, onSongClick, menu)
                 1 -> DesktopLibraryGroupingContent(artists, view, onGroupClick = { drillDown = it })
                 else -> DesktopLibraryGroupingContent(albums, view, onGroupClick = { drillDown = it })
+            }
             }
         }
     }
@@ -6821,13 +6192,13 @@ private fun DesktopSettingsScreen(
             Column(Modifier.fillMaxSize()) {
                 val settingsQuery = query
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp),
+                    Modifier.fillMaxWidth().padding(top = 60.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         DesktopStrings["settings", "Settings"],
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.displayLarge,
                         fontWeight = FontWeight.Bold,
                     )
                     DesktopSearchField(
@@ -7062,20 +6433,16 @@ private fun DesktopSettingsScreen(
                             DesktopStrings["app_language", "App language"],
                             DesktopStrings.languageLabel(),
                         ) { languageMenuOpen = true }
-                        DropdownMenu(languageMenuOpen, onDismissRequest = { languageMenuOpen = false }) {
+                        DesktopGlassDropdownMenu(languageMenuOpen, onDismissRequest = { languageMenuOpen = false }) {
                             DesktopStrings.available.forEach { language ->
-                                DropdownMenuItem(
-                                    text = { Text(language.label) },
-                                    trailingIcon = if (language.tag == chosen) {
-                                        { Icon(ViolenceIcons.Check, contentDescription = null) }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        DesktopStrings.setLanguage(language.tag)
-                                        languageMenuOpen = false
-                                    },
-                                )
+                                DesktopMenuRow(
+                                    icon = null,
+                                    label = language.label,
+                                    selected = language.tag == chosen,
+                                ) {
+                                    DesktopStrings.setLanguage(language.tag)
+                                    languageMenuOpen = false
+                                }
                             }
                         }
                     }
@@ -7163,9 +6530,48 @@ private fun DesktopSettingsScreen(
             }
             if (section == DesktopSettingsSection.APPEARANCE) item {
                 SettingsGroup(DesktopStrings["appearance", "Appearance"]) {
+                    val liquidGlassOn by DesktopAppearanceSettings.liquidGlass.collectAsState()
+                    val enhancedLiquidGlassOn by DesktopAppearanceSettings.enhancedLiquidGlass.collectAsState()
+                    val liquidGlassDispersionOn by DesktopAppearanceSettings.liquidGlassDispersion.collectAsState()
+                    val pixelfallOn by DesktopAppearanceSettings.pixelfall.collectAsState()
+                    val pixelfallTrueColors by DesktopAppearanceSettings.pixelfallTrueColors.collectAsState()
+                    SettingsToggle(
+                        DesktopStrings["pixelfall_title", "Pixelfall"],
+                        DesktopStrings["pixelfall_subtitle", "Animated curved glow, falling colour streaks and stippled pixel grain driven by song accents"],
+                        pixelfallOn,
+                        DesktopAppearanceSettings::setPixelfall,
+                    )
+                    if (pixelfallOn) {
+                        SettingsToggle(
+                            DesktopStrings["pixelfall_true_colors", "True song-art colours"],
+                            DesktopStrings["pixelfall_true_colors_subtitle", "Build all five gradient stops directly from each cover's extracted swatches instead of preset-leaning harmonies"],
+                            pixelfallTrueColors,
+                            DesktopAppearanceSettings::setPixelfallTrueColors,
+                        )
+                    }
+                    SettingsToggle(
+                        DesktopStrings["liquid_glass", "Liquid Glass"],
+                        DesktopStrings["d_liquid_glass_subtitle", "Real refracting glass across sidebars, floating pills, and cards"],
+                        liquidGlassOn,
+                        DesktopAppearanceSettings::setLiquidGlass,
+                    )
+                    if (liquidGlassOn) {
+                        SettingsToggle(
+                            DesktopStrings["enhanced_liquid_glass", "Enhanced Liquid Glass"],
+                            DesktopStrings["d_enhanced_liquid_glass_subtitle", "Bevel refraction, studio rim highlights, caustic sheen, and press glow"],
+                            enhancedLiquidGlassOn,
+                            DesktopAppearanceSettings::setEnhancedLiquidGlass,
+                        )
+                        SettingsToggle(
+                            DesktopStrings["d_liquid_glass_dispersion", "Chromatic dispersion"],
+                            DesktopStrings["d_liquid_glass_dispersion_subtitle", "Subtle prismatic fringe along curved glass edges"],
+                            liquidGlassDispersionOn,
+                            DesktopAppearanceSettings::setLiquidGlassDispersion,
+                        )
+                    }
                     val violenceStyleOn by DesktopAppearanceSettings.violenceStyleEnabled.collectAsState()
                     SettingsToggle(
-                        DesktopStrings["violence_style", "Violence Style"],
+                        DesktopStrings["vs_title", "Floating Glows"],
                         DesktopStrings["violence_style_subtitle", "Luminous dark skin with accent glow, typography and glass surfaces"],
                         violenceStyleOn,
                         DesktopAppearanceSettings::setViolenceStyleEnabled,
@@ -7580,7 +6986,7 @@ private fun DesktopSettingsScreen(
                 }
             }
             if (section == DesktopSettingsSection.ADVANCED) item {
-                SettingsGroup(DesktopStrings["advanced_options", "Advanced options"]) {
+                SettingsGroup(DesktopStrings["advanced_options", "Advanced & experimental options"]) {
                     SettingsToggle(
                         DesktopStrings["show_nerd_stats", "Show stats for nerds"],
                         DesktopStrings["show_nerd_stats_subtitle", "Codec, bitrate and sample rate on the player"],
@@ -8046,8 +7452,24 @@ private fun DesktopCollectionPage(
     onAddToPlaylist: (Song) -> Unit,
     downloadedIds: Set<String>,
     downloadInProgress: Set<String>,
+    signedIn: Boolean = false,
     contentPadding: PaddingValues,
 ) {
+    val scope = rememberCoroutineScope()
+    var libraryState by remember(collection.browseId) { mutableStateOf<LibraryState?>(null) }
+    var saveBusy by remember(collection.browseId) { mutableStateOf(false) }
+    LaunchedEffect(collection.browseId, collection.owned, signedIn) {
+        if (signedIn && collection.owned != true &&
+            !DesktopSmartPlaylists.isSmartPlaylist(collection.browseId) &&
+            (collection.type == BrowseType.ALBUM || collection.type == BrowseType.PLAYLIST)
+        ) {
+            libraryState = withContext(Dispatchers.IO) {
+                YtMusicRepository.releaseLibraryState(collection.browseId).getOrNull()
+            }
+        } else {
+            libraryState = null
+        }
+    }
     val songs = collection.songs
     // The phone's "search this list": a filter over the rows already loaded.
     var searching by remember(collection.browseId) { mutableStateOf(false) }
@@ -8115,13 +7537,25 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    Box(Modifier.size(286.dp).clip(RoundedCornerShape(8.dp))) {
+                    val coverArt = collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl
+                    Box(Modifier.size(286.dp), contentAlignment = Alignment.Center) {
+                        // Radiosity glow beneath cover matching Web's DetailHeader
                         DesktopArtwork(
-                            collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl,
-                            Modifier.fillMaxSize(),
+                            coverArt,
+                            Modifier
+                                .size(310.dp)
+                                .offset(y = 14.dp)
+                                .graphicsLayer { alpha = 0.42f }
+                                .blur(42.dp),
                         )
-                        albumCanvas?.let {
-                            DesktopCanvasView(it.url, Modifier.fillMaxSize(), fallbackUrl = it.fallbackUrl)
+                        Box(Modifier.size(286.dp).clip(RoundedCornerShape(10.dp))) {
+                            DesktopArtwork(
+                                coverArt,
+                                Modifier.fillMaxSize(),
+                            )
+                            albumCanvas?.let {
+                                DesktopCanvasView(it.url, Modifier.fillMaxSize(), fallbackUrl = it.fallbackUrl)
+                            }
                         }
                     }
                     Spacer(Modifier.width(30.dp))
@@ -8169,6 +7603,29 @@ private fun DesktopCollectionPage(
                                 onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
                                 iconOnly = true,
                             )
+                            val saveState = libraryState
+                            if (saveState != null && collection.owned != true) {
+                                DesktopCircleButton(
+                                    icon = if (saveState.saved) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = if (saveState.saved) "Saved to Library" else "Save to Library",
+                                    active = saveState.saved,
+                                    onClick = {
+                                        if (!saveBusy) {
+                                            val targetSaved = !saveState.saved
+                                            saveBusy = true
+                                            libraryState = saveState.copy(saved = targetSaved)
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    YtMusicRepository.setSaved(saveState.playlistId, targetSaved)
+                                                }.onFailure {
+                                                    libraryState = saveState
+                                                }
+                                                saveBusy = false
+                                            }
+                                        }
+                                    },
+                                )
+                            }
                             DesktopCircleButton(
                                 if (searching) Icons.Rounded.Close else ViolenceIcons.Search,
                                 if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
@@ -8179,54 +7636,34 @@ private fun DesktopCollectionPage(
                             )
                             Box {
                                 DesktopCircleButton(Icons.Rounded.MoreHoriz, DesktopStrings["more", "More"], onClick = { moreOpen = true })
-                                DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text(DesktopStrings["download_all", "Download all"]) },
-                                        leadingIcon = { Icon(ViolenceIcons.Download, null) },
-                                        onClick = {
-                                            moreOpen = false
-                                            onDownloadAll(songs)
-                                        },
-                                    )
+                                DesktopGlassDropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                                    DesktopMenuRow(ViolenceIcons.Download, DesktopStrings["download_all", "Download all"]) {
+                                        moreOpen = false
+                                        onDownloadAll(songs)
+                                    }
                                     onShare?.let { share ->
-                                        DropdownMenuItem(
-                                            text = { Text(DesktopStrings["share", "Share"]) },
-                                            leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                                            onClick = {
-                                                moreOpen = false
-                                                share()
-                                            },
-                                        )
+                                        DesktopMenuRow(Icons.Rounded.Share, DesktopStrings["share", "Share"]) {
+                                            moreOpen = false
+                                            share()
+                                        }
                                     }
                                     onRename?.let { rename ->
-                                        DropdownMenuItem(
-                                            text = { Text(DesktopStrings["rename", "Rename"]) },
-                                            leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                                            onClick = {
-                                                moreOpen = false
-                                                rename()
-                                            },
-                                        )
+                                        DesktopMenuRow(Icons.Rounded.Edit, DesktopStrings["rename", "Rename"]) {
+                                            moreOpen = false
+                                            rename()
+                                        }
                                     }
                                     onReorder?.let { reorder ->
-                                        DropdownMenuItem(
-                                            text = { Text(DesktopStrings["reorder_playlist", "Edit order"]) },
-                                            leadingIcon = { Icon(Icons.Rounded.DragHandle, null) },
-                                            onClick = {
-                                                moreOpen = false
-                                                reorder()
-                                            },
-                                        )
+                                        DesktopMenuRow(Icons.Rounded.DragHandle, DesktopStrings["reorder_playlist", "Edit order"]) {
+                                            moreOpen = false
+                                            reorder()
+                                        }
                                     }
                                     onDelete?.let { delete ->
-                                        DropdownMenuItem(
-                                            text = { Text(DesktopStrings["delete", "Delete"]) },
-                                            leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                                            onClick = {
-                                                moreOpen = false
-                                                delete()
-                                            },
-                                        )
+                                        DesktopMenuRow(Icons.Rounded.Delete, DesktopStrings["delete", "Delete"]) {
+                                            moreOpen = false
+                                            delete()
+                                        }
                                     }
                                 }
                             }
@@ -8445,96 +7882,63 @@ private fun Song.isNowPlaying(): Boolean = isSameTrackAs(LocalNowPlaying.current
 
 /** Which of [rows] is the track being played: the one that was played, not every namesake. */
 @Composable
-private fun rememberPlayingRowMatcher(rows: List<Song>): (Song) -> Boolean {
+internal fun rememberPlayingRowMatcher(rows: List<Song>): (Song) -> Boolean {
     val current = LocalNowPlaying.current
     return remember(rows, current) { playingRowMatcher(rows, current) }
 }
 
-/** The frosted pane the floating bars are made of. */
+/** The true Liquid Glass pane the floating bars and pills are made of. */
 @Composable
-internal fun Modifier.desktopBarGlass(shape: Shape): Modifier {
-    val style = LocalViolenceStyle.current
-    val tokens = LocalViolenceAccent.current
-    if (style.enabled) {
-        val rimBrush = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.28f),
-                if (tokens.neutral) Color.White.copy(alpha = 0.14f) else Color(tokens.accent).copy(alpha = 0.32f),
-            ),
-        )
-        val glassBg = Color(ViolenceChromeColors.tint(tokens.accent, if (style.reduceTransparency) ViolenceGlassColors.SOLID_TINT_ALPHA else 0.52f))
-        return desktopFrosted(glassBg, tintAlpha = 0.52f).border(0.75.dp, rimBrush, shape)
+internal fun Modifier.desktopBarGlass(
+    shape: Shape,
+    interactive: Boolean = false,
+): Modifier {
+    if (shape is CornerBasedShape) {
+        return desktopLiquidPill(shape = shape, interactive = interactive)
     }
-    return desktopFrosted(DesktopBarGlass, tintAlpha = 0.55f).border(0.5.dp, DesktopBarEdge, shape)
+    return clip(shape)
+        .background(desktopGlassSurfaceTint(0.76f), shape)
+        .border(0.75.dp, DesktopBarEdge, shape)
 }
 
 /** The edge of a chrome pane that meets the page, and so has to dissolve into it. */
 internal enum class DesktopChromeEdge { NONE, BOTTOM, END }
 
 /**
- * The same pane for the window's own chrome — square-edged, and a shade denser, because the sidebar
- * and top bar carry far more text than a floating bar does.
- *
- * [edge] names the side the page is on. The pane's tint is dissolved across the last [fade] of it so
- * the two meet in a gradient rather than on a line.
+ * Architectural Liquid Glass pane for the window's chrome surfaces.
  */
 @Composable
 internal fun Modifier.desktopChromeGlass(
     edge: DesktopChromeEdge = DesktopChromeEdge.NONE,
     fade: Float = 0.2f,
+    shape: CornerBasedShape = RoundedCornerShape(0.dp),
 ): Modifier {
     val style = LocalViolenceStyle.current
     val tokens = LocalViolenceAccent.current
-    if (style.enabled) {
-        val glassBg = Color(ViolenceChromeColors.tint(tokens.accent, if (style.reduceTransparency) ViolenceGlassColors.SOLID_TINT_ALPHA else 0.46f))
-        val rimBrush = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.22f),
-                if (tokens.neutral) Color.White.copy(alpha = 0.14f) else Color(tokens.accent).copy(alpha = 0.22f),
+    val active = isDesktopLiquidGlassActive() && LocalDesktopBackgroundBackdrop.current != null
+    if (active && edge == DesktopChromeEdge.NONE) {
+        return desktopLiquidPanel(shape = shape, withShadow = shape != RoundedCornerShape(0.dp))
+    }
+    val opaque = if (style.enabled || style.pixelfall) {
+        Color(
+            ViolenceChromeColors.tint(
+                tokens.accent,
+                if (style.reduceTransparency) ViolenceGlassColors.SOLID_TINT_ALPHA else 0.56f,
             ),
         )
-        return desktopFrosted(
-            opaque = glassBg,
-            tintAlpha = 0.46f,
-            edge = edge,
-            fade = fade,
-        ).then(
-            if (edge == DesktopChromeEdge.END) {
-                drawBehind {
-                    drawLine(
-                        brush = rimBrush,
-                        start = Offset(size.width, 0f),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = 1f,
-                    )
-                }
-            } else if (edge == DesktopChromeEdge.BOTTOM) {
-                drawBehind {
-                    drawLine(
-                        brush = rimBrush,
-                        start = Offset(0f, size.height),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = 1f,
-                    )
-                }
-            } else Modifier
-        )
+    } else {
+        DesktopSurface.copy(alpha = 0.88f)
     }
-    return desktopFrosted(
-        opaque = DesktopSurface.copy(alpha = 0.88f),
-        tintAlpha = 0.46f,
-        edge = edge,
-        fade = fade,
-    )
+    if (active) {
+        return desktopLiquidPanel(shape = shape, surfaceTint = opaque, withShadow = false)
+    }
+    return this.background(edge.dissolve(opaque, fade) ?: SolidColor(opaque))
 }
 
 /**
  * The window's own chrome — title bar, top bar, sidebar. Over Windows 11's Mica or Acrylic
  * ([DesktopWindowBackdrop]) it is a light dark tint and nothing else, so DWM's material shows
- * through; the in-app blur would paint the page's backdrop over it. Otherwise the in-app glass.
- *
- * No dissolve over the material: it would fade the tint out into bare material right where the
- * opaque page begins, a lighter stripe along the seam rather than a softer one.
+ * through; otherwise the in-app Liquid Glass.
  */
 @Composable
 internal fun Modifier.desktopWindowGlass(
@@ -8543,13 +7947,12 @@ internal fun Modifier.desktopWindowGlass(
 ): Modifier {
     val backdrop by DesktopWindowBackdrop.active.collectAsState()
     val style = LocalViolenceStyle.current
-    return if (backdrop == DesktopBackdrop.OFF || style.enabled) {
+    return if (backdrop == DesktopBackdrop.OFF || style.enabled || style.pixelfall) {
         desktopChromeGlass(edge, fade)
     } else {
         val base = background(Color.Black.copy(alpha = WINDOW_GLASS_TINT))
         if (DesktopPlatform.isMac && edge == DesktopChromeEdge.BOTTOM) {
             base.drawBehind {
-                // Subtle liquid glass specular highlight along the top edge
                 drawLine(
                     color = Color.White.copy(alpha = 0.08f),
                     start = Offset(0f, 0f),
@@ -8574,36 +7977,12 @@ private const val WINDOW_GLASS_TINT = 0.28f
 @Composable
 internal fun desktopChromeDivider(): Color {
     val backdrop by DesktopWindowBackdrop.active.collectAsState()
+    val style = LocalViolenceStyle.current
     return when {
+        style.pixelfall || style.enabled -> Color.White.copy(alpha = 0.12f)
         backdrop == DesktopBackdrop.ACRYLIC -> Color.White.copy(alpha = 0.14f)
         DesktopPlatform.isMac && backdrop != DesktopBackdrop.OFF -> Color.White.copy(alpha = 0.10f)
         else -> DesktopDivider
-    }
-}
-
-@OptIn(ExperimentalHazeApi::class)
-@Composable
-private fun Modifier.desktopFrosted(
-    opaque: Color,
-    tintAlpha: Float,
-    edge: DesktopChromeEdge = DesktopChromeEdge.NONE,
-    fade: Float = 0f,
-): Modifier {
-    val haze = LocalDesktopHaze.current
-    val reduceDynamicBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
-    if (haze == null || reduceDynamicBlur) {
-        return this.background(edge.dissolve(opaque, fade) ?: SolidColor(opaque))
-    }
-    val dissolve = edge.dissolve(Color.Black, fade)
-    return this.hazeEffect(state = haze) {
-        blurEnabled = true
-        inputScale = HazeInputScale.Fixed(0.33f)
-        backgroundColor = Color.Transparent
-        blurRadius = 24.dp
-        // Translucent liquid tint derived from the given chrome/accent color
-        tints = listOf(HazeTint(opaque.copy(alpha = tintAlpha)))
-        noiseFactor = 0.03f
-        mask = dissolve
     }
 }
 
@@ -8828,7 +8207,7 @@ private fun DesktopShelfCard(item: ShelfItem, onClick: (ShelfItem) -> Unit) {
 }
 
 @Composable
-private fun DesktopSongRow(
+internal fun DesktopSongRow(
     song: Song,
     /** From the list's [rememberPlayingRowMatcher]; null falls back to the name rule. */
     isCurrent: Boolean? = null,
@@ -8924,7 +8303,7 @@ private fun DesktopSongRow(
 
 /** A page's box, inset from the shell's chrome. */
 @Composable
-private fun DesktopPageScaffold(contentPadding: PaddingValues, content: @Composable () -> Unit) {
+internal fun DesktopPageScaffold(contentPadding: PaddingValues, content: @Composable () -> Unit) {
     val direction = LocalLayoutDirection.current
     Box(
         Modifier.fillMaxSize().padding(
@@ -8943,7 +8322,7 @@ private fun DesktopPageScaffold(contentPadding: PaddingValues, content: @Composa
 
 /** A scrollable's own padding, plus room to clear whatever floats over the page. */
 @Composable
-private fun pagePadding(
+internal fun pagePadding(
     start: Dp = 0.dp,
     top: Dp = 0.dp,
     end: Dp = 0.dp,
@@ -8973,7 +8352,7 @@ private fun SectionTitle(
 }
 
 @Composable
-private fun DesktopLoadingPage(label: String) {
+internal fun DesktopLoadingPage(label: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = DesktopAccent)
@@ -8984,12 +8363,12 @@ private fun DesktopLoadingPage(label: String) {
 }
 
 @Composable
-private fun DesktopErrorPage(message: String, onRetry: () -> Unit) {
+internal fun DesktopErrorPage(message: String, onRetry: () -> Unit) {
     DesktopEmptyPage(Icons.Rounded.Tune, "Something went wrong", message, onRetry, "Try again")
 }
 
 @Composable
-private fun DesktopEmptyPage(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, message: String, onAction: (() -> Unit)? = null, actionLabel: String? = null) {
+internal fun DesktopEmptyPage(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, message: String, onAction: (() -> Unit)? = null, actionLabel: String? = null) {
     Column(Modifier.fillMaxWidth().padding(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, tint = DesktopAccent, modifier = Modifier.size(42.dp))
         Spacer(Modifier.height(14.dp))
@@ -9021,17 +8400,21 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
             )
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .desktopCard(RoundedCornerShape(16.dp))
-                .padding(horizontal = 18.dp, vertical = 6.dp),
-        ) {
-            CompositionLocalProvider(
-                LocalSettingsQuery provides if (wholeGroup) "" else query,
-                LocalSettingsMatches provides matched,
+        val cardShape = RoundedCornerShape(20.dp)
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.matchParentSize().desktopCard(cardShape, withShadow = true))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
             ) {
-                content()
+                CompositionLocalProvider(
+                    LocalSettingsQuery provides if (wholeGroup) "" else query,
+                    LocalSettingsMatches provides matched,
+                ) {
+                    content()
+                }
             }
         }
     }
@@ -9395,7 +8778,7 @@ private fun SettingsRow(
 }
 
 @Composable
-private fun DesktopActionButton(
+internal fun DesktopActionButton(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier,

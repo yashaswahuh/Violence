@@ -3,6 +3,7 @@ package com.music.violence.desktop
 import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DesktopMacFrameTest {
@@ -85,10 +86,10 @@ class DesktopMacFrameTest {
     @Test
     fun testSetBackdropMaterials() {
         if (!DesktopPlatform.isMac) return
-        assertTrue(DesktopMacFrame.setBackdrop(2), "Setting Mica material must succeed")
-        assertTrue(DesktopMacFrame.setBackdrop(3), "Setting Acrylic material must succeed")
-        assertTrue(DesktopMacFrame.setBackdrop(0), "Setting Off material must succeed")
-        assertTrue(DesktopMacFrame.setBackdrop(2), "Setting back to Mica must succeed seamlessly")
+        // Without install(), setBackdrop must safely refuse rather than reporting success.
+        assertFalse(DesktopMacFrame.setBackdrop(2), "Setting Mica without install must return false")
+        assertFalse(DesktopMacFrame.setBackdrop(3), "Setting Acrylic without install must return false")
+        assertFalse(DesktopMacFrame.setBackdrop(0), "Setting Off without install must return false")
     }
 
     @Test

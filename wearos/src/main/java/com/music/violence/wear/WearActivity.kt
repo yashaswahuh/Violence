@@ -24,6 +24,7 @@ import androidx.wear.ambient.AmbientLifecycleObserver
 import com.music.violence.wear.ui.Ambient
 import com.music.violence.wear.ui.LocalAmbient
 import com.music.violence.wear.data.PhoneLink
+import com.music.violence.wear.data.WearSettings
 import com.music.violence.wear.ui.ViolenceWearTheme
 import com.music.violence.wear.ui.WearApp
 
@@ -70,6 +71,7 @@ class WearActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WearSettings.init(this)
         lifecycle.addObserver(ambientObserver)
         // For the watch-face icon while the phone plays. Asked once; a "no"
         // only costs that icon — the app itself works the same.

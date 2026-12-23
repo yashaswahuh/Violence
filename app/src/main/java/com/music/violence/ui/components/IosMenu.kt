@@ -75,6 +75,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.violence.data.settings.AppSettings
+import com.music.violence.ui.eglass.GlassOpticsPresets
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.glassEdge
+import com.music.violence.ui.eglass.glassWindowBackdrop
+import com.music.violence.ui.eglass.glassPane
 import com.music.violence.ui.components.backdrop.backdrops.SnapshotBackdrop
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.first
@@ -160,6 +165,24 @@ fun Modifier.iosMenuPanel(
 ): Modifier {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val blurs = translucent && !reduceDynamicBlur
+    if (enhancedGlass()) {
+        // The menu as the kit's popup surface, over the player's still or the page.
+        // A menu in the player's window frosts the player, not the page it covers.
+        val windowBackdrop = glassWindowBackdrop(LocalAppBackdrop.current)
+        val glass = if (blurs) backdrop ?: windowBackdrop else null
+        val base = GlassOpticsPresets.surface(colors.dark)
+        val fill = fillOverride ?: colors.fill
+        val optics = base.copy(
+            tint = fill.copy(alpha = if (glass == null) 0.96f else if (colors.dark) 0.62f else 0.64f),
+            rim = 0.22f,
+            topReflection = 0.04f,
+            shadow = 0f,
+        )
+        return (if (castsShadow) iosMenuShadow() else this)
+            .glassPane(IosMenuGlassShape, optics, colors.fill.copy(alpha = 1f), glass)
+            .clip(IosMenuShape)
+            .glassEdge(IosMenuShape, colors.dark)
+    }
     val backdropFrost = blurs && backdrop != null && isGlassSupported()
     val hazeFrost = blurs && !backdropFrost && hazeState != null
     val fill = fillOverride ?: if (backdropFrost || hazeFrost) {

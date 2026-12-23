@@ -116,19 +116,24 @@ object AppUpdateChecker {
     suspend fun check(context: Context) = withContext(Dispatchers.IO) {
         runCatching {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val source = source()
             val now = System.currentTimeMillis()
-            val last = prefs.getLong(source.checkKey, 0L)
-            var body = prefs.getString(source.bodyKey, null)
-            if (body == null || now - last >= CHECK_INTERVAL_MS || now < last) {
-                val fetched = fetch(source.url, source.github)
-                if (fetched != null) {
-                    body = fetched
-                    prefs.edit().putLong(source.checkKey, now).putString(source.bodyKey, fetched).apply()
+            for (source in sources()) {
+                val last = prefs.getLong(source.checkKey, 0L)
+                var body = prefs.getString(source.bodyKey, null)
+                if (body == null || now - last >= CHECK_INTERVAL_MS || now < last) {
+                    val fetched = fetch(source.url, source.github)
+                    if (fetched != null && parseOk(fetched, source)) {
+                        body = fetched
+                        prefs.edit().putLong(source.checkKey, now).putString(source.bodyKey, fetched).apply()
+                    } else if (fetched != null) {
+                        body = null
+                    }
                 }
+                val current = body ?: continue
+                if (!parseOk(current, source)) continue
+                resolve(current, source)?.let { _available.value = it }
+                return@runCatching
             }
-            val found = body?.let { resolve(it, source) } ?: return@runCatching
-            _available.value = found
         }
     }
 
@@ -147,28 +152,38 @@ object AppUpdateChecker {
     /** Emits when a check the user asked for found an update, so the app opens its update sheet. */
     val showRequests: SharedFlow<Unit> = _showRequests.asSharedFlow()
 
+    /** Re-opens the update sheet for an already-discovered update (e.g. from Settings after "Later"). */
+    fun requestShowDialog() {
+        _showRequests.tryEmit(Unit)
+    }
+
     /**
      * A check the user asked for: asks now, whatever the once-a-day limit of [check] says, and
      * reports what it found. An update it finds is published the same way [check]'s is, and the
      * app is asked to open its update sheet.
      */
     suspend fun checkNow(context: Context): CheckResult = withContext(Dispatchers.IO) {
-        val source = source()
-        if (source.url.isBlank()) return@withContext CheckResult.NotConfigured
+        val list = sources()
+        if (list.isEmpty()) return@withContext CheckResult.NotConfigured
         runCatching {
-            val body = fetch(source.url, source.github) ?: return@runCatching CheckResult.Failed
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putLong(source.checkKey, System.currentTimeMillis()).putString(source.bodyKey, body).apply()
-            val found = resolve(body, source)
-            if (found != null) {
-                _available.value = found
-                _showRequests.tryEmit(Unit)
-                CheckResult.Available(found)
-            } else if (parseOk(body, source)) {
-                CheckResult.UpToDate
-            } else {
-                CheckResult.Failed
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            for (source in list) {
+                val body = fetch(source.url, source.github) ?: continue
+                if (!parseOk(body, source)) continue
+                prefs.edit()
+                    .putLong(source.checkKey, System.currentTimeMillis())
+                    .putString(source.bodyKey, body)
+                    .apply()
+                val found = resolve(body, source)
+                return@runCatching if (found != null) {
+                    _available.value = found
+                    _showRequests.tryEmit(Unit)
+                    CheckResult.Available(found)
+                } else {
+                    CheckResult.UpToDate
+                }
             }
+            CheckResult.Failed
         }.getOrDefault(CheckResult.Failed)
     }
 
@@ -178,12 +193,13 @@ object AppUpdateChecker {
         val checkKey get() = if (github) KEY_GH_CHECK else KEY_LAST_CHECK
     }
 
-    private fun source(): UpdateSource {
+    private fun sources(): List<UpdateSource> {
+        val github = UpdateSource("https://api.github.com/repos/$GITHUB_REPO/releases?per_page=5", github = true)
         val infoUrl = BuildConfig.UPDATE_INFO_URL.trim()
         return if (infoUrl.startsWith("https://", ignoreCase = true)) {
-            UpdateSource(infoUrl, github = false)
+            listOf(UpdateSource(infoUrl, github = false), github)
         } else {
-            UpdateSource("https://api.github.com/repos/$GITHUB_REPO/releases?per_page=5", github = true)
+            listOf(github)
         }
     }
 
@@ -313,10 +329,22 @@ object AppUpdateChecker {
         val page = root["page"]?.jsonPrimitive?.contentOrNull?.let { resolveHttps(infoUrl, it) } ?: infoUrl
         val apks = root["apks"] as? JsonObject
         val candidates = buildList {
-            abis.forEach {
-                add("$apkKey-$it")
-                if (apkKey == "phone") add("android-$it")
-                if (apkKey == "android") add("phone-$it")
+            abis.forEach { abi ->
+                val shortAbi = when (abi) {
+                    "arm64-v8a" -> "v8a"
+                    "armeabi-v7a" -> "v7a"
+                    else -> null
+                }
+                add("$apkKey-$abi")
+                if (shortAbi != null) add("$apkKey-$shortAbi")
+                if (apkKey == "phone") {
+                    add("android-$abi")
+                    if (shortAbi != null) add("android-$shortAbi")
+                }
+                if (apkKey == "android") {
+                    add("phone-$abi")
+                    if (shortAbi != null) add("phone-$shortAbi")
+                }
             }
             add(apkKey)
             if (apkKey == "phone") add("android")

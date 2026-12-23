@@ -55,6 +55,24 @@ class QueueHistoryDisplayTest {
     }
 
     @Test
+    fun `listening history replaces the queue's own, latest play nearest now playing`() {
+        val queue = listOf(song("queued"), song("current"), song("next"))
+        val tracks = splitQueue(queue, 1, true, listOf(song("current"), song("latest"), song("older")))
+
+        assertEquals(listOf("older", "latest"), tracks.history.map { it.song.videoId })
+        assertTrue(tracks.history.all { it.timelineIndex == RECENT_PLAY_INDEX })
+        assertTrue(splitQueue(queue, 1, false, listOf(song("latest"))).history.isEmpty())
+    }
+
+    @Test
+    fun `listening history keeps the latest 25 songs once each`() {
+        val recents = listOf(song("0")) + List(40) { song("$it") }
+        val history = splitQueue(listOf(song("current")), 0, true, recents).history
+
+        assertEquals((24 downTo 0).map { "$it" }, history.map { it.song.videoId })
+    }
+
+    @Test
     fun `empty invalid and first-song queues have no history`() {
         assertTrue(splitQueue(emptyList(), 0, true).history.isEmpty())
         assertTrue(splitQueue(listOf(song("a")), -1, true).history.isEmpty())

@@ -187,7 +187,7 @@ const time =
  * shows the times; pressing or dragging on the line seeks.
  */
 function Progress() {
-  const { bar, elapsed, remaining, dragging, handlers } = useScrubber();
+  const { bar, elapsed, remaining, dragging, handlers, bestPart } = useScrubber();
   return (
     // The hit area: taller than the 2px line it carries.
     <div
@@ -203,6 +203,15 @@ function Progress() {
         aria-hidden="true"
       >
         <MixWindowHighlight />
+        {bestPart.bestPart && (
+          <div
+            className="pointer-events-none absolute inset-y-0 rounded-full bg-key opacity-85"
+            style={{
+              left: `${bestPart.startFrac * 100}%`,
+              width: `${Math.max(1.5, (bestPart.endFrac - bestPart.startFrac) * 100)}%`,
+            }}
+          />
+        )}
         <div ref={bar} className="relative size-full origin-left scale-x-(--progress) bg-secondary [--progress:0]" />
       </div>
     </div>

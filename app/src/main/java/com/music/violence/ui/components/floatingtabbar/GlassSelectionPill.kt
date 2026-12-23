@@ -42,6 +42,14 @@ import com.music.violence.ui.components.backdrop.drawBackdrop
 import com.music.violence.ui.components.backdrop.effects.lens
 import com.music.violence.ui.components.backdrop.highlight.Highlight
 import com.music.violence.ui.components.backdrop.shadow.Shadow
+import com.music.violence.ui.eglass.Lens
+import com.music.violence.ui.eglass.Optics
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.glassFloorColor
+import com.music.violence.ui.eglass.glassInk
+import com.music.violence.ui.eglass.glassLens
+import com.music.violence.ui.eglass.glassShaderSupported
+import com.music.violence.ui.eglass.radii
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -367,9 +375,9 @@ internal class GlassPillMotion(
         const val MATERIAL_STIFFNESS = 1000.0
         const val MATERIAL_DAMPING = 63.3
 
-        const val HANDOVER_START = 0.92
-        const val HANDOVER_TAU = 0.09
-        const val GLASS_RETURN_TAU = 0.05
+        const val HANDOVER_START = 0.85
+        const val HANDOVER_TAU = 0.045
+        const val GLASS_RETURN_TAU = 0.04
         const val FOLLOW_TAU = 0.05
         const val SIGN_TAU = 0.25
 
@@ -525,10 +533,46 @@ internal fun GlassSelectionPill(
 ) {
     val page = LocalAppBackdrop.current
     val shape = remember { RoundedCornerShape(percent = 50) }
-    val backdrop = remember(page, barGlass, tabRow, fillColor) {
+    val enhanced = enhancedGlass() && glassShaderSupported
+    val backdrop = remember(page, barGlass, tabRow, fillColor, enhanced) {
         SelectionPillBackdrop(page, barGlass, tabRow) {
-            fillColor.copy(alpha = fillColor.alpha * (1f - motion.material))
+            // Keep the selection pill visible through travel in Enhanced Liquid Glass so the
+            // indicator never vanishes mid-switch, then crossfade cleanly back to full fillColor
+            // while Lens stays opaque until FlatSelectionPill takes over.
+            val factor = if (enhanced) 1f - 0.45f * motion.material else 1f - motion.material
+            fillColor.copy(alpha = fillColor.alpha * factor)
         }
+    }
+    if (enhanced) {
+        val floor = glassFloorColor()
+        val ink = glassInk()
+        Box(
+            modifier.glassLens(backdrop, floor) { size ->
+                val mat = motion.material.coerceIn(0f, 1f)
+                val presence = motion.glassPresence.coerceIn(0f, 1f)
+                val rimAlpha = rimOf(presence)
+                Lens(
+                    body = androidx.compose.ui.geometry.Rect(Offset.Zero, size),
+                    radii = radii(size.height / 2f),
+                    optics = Optics(
+                        tint = fillColor.copy(alpha = (fillColor.alpha * 0.25f) * mat),
+                        bevel = 48f,
+                        refraction = 30f * presence,
+                        magnify = 0.16f * mat,
+                        rim = 0.55f * mat * rimAlpha,
+                        inner = 0.10f * mat * rimAlpha,
+                        topReflection = 0.18f * mat * rimAlpha,
+                        border = ink.copy(alpha = (0.14f * mat * rimAlpha).coerceAtLeast(0.06f * rimAlpha)),
+                        borderWidthDp = 0.5f,
+                        shadow = 0.12f * mat * rimAlpha,
+                    ),
+                    shadingHeight = size.height * 1.25f,
+                    pad = 16.dp.toPx(),
+                    opacity = 1f,
+                )
+            },
+        )
+        return
     }
     Box(
         modifier.drawBackdrop(

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -27,6 +28,9 @@ import androidx.compose.ui.graphics.Brush
 import com.music.violence.ui.violencestyle.LocalViolenceStyle
 import com.music.violence.ui.violencestyle.LocalViolenceAccent
 import com.music.violence.ui.violencestyle.ViolenceChromeColors
+import com.music.violence.ui.violencestyle.desktopLightweightGlass
+import com.music.violence.ui.violencestyle.desktopLiquidPanel
+import com.music.violence.ui.violencestyle.isDesktopLiquidGlassActive
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,13 +54,32 @@ internal val DesktopRowHover = Color(0x1AFFFFFF)
 /** The scrim a modal card sits on. */
 internal val DesktopScrim = Color(0x8C000000)
 
-/** Card, hairline and all: rich liquid frosted glass with specular top hairline rim. */
+/** Card, hairline and all: true Liquid Glass over Pixelfall with specular SDF rim. */
 @Composable
-internal fun Modifier.desktopCard(shape: Shape): Modifier {
+internal fun Modifier.desktopCard(
+    shape: Shape,
+    withShadow: Boolean = false,
+): Modifier {
     val style = LocalViolenceStyle.current
     val tokens = LocalViolenceAccent.current
-    val fillBrush = if (style.enabled) {
-        val baseTint = if (tokens.neutral) Color(0xEB14141B) else Color(ViolenceChromeColors.tint(tokens.accent, 0.45f))
+    if (shape is CornerBasedShape && isDesktopLiquidGlassActive()) {
+        val tint = if (style.enabled || style.pixelfall) {
+            if (tokens.neutral) Color(0x6E12121A) else Color(ViolenceChromeColors.tint(tokens.accent, 0.40f))
+        } else {
+            Color(0x66161620)
+        }
+        return desktopLiquidPanel(
+            shape = shape,
+            surfaceTint = tint,
+            blurRadius = 14.dp,
+            refractionHeight = 13.dp,
+            refractionAmount = 20.dp,
+            depthEffect = true,
+            withShadow = withShadow,
+        )
+    }
+    val fillBrush = if (style.enabled || style.pixelfall) {
+        val baseTint = if (tokens.neutral) Color(0xEB14141B) else Color(ViolenceChromeColors.tint(tokens.accent, 0.56f))
         Brush.verticalGradient(
             listOf(
                 Color(0xDF181824),
@@ -71,7 +94,7 @@ internal fun Modifier.desktopCard(shape: Shape): Modifier {
             ),
         )
     }
-    val rimBrush = if (style.enabled) {
+    val rimBrush = if (style.enabled || style.pixelfall) {
         Brush.verticalGradient(
             listOf(
                 Color.White.copy(alpha = 0.25f),
@@ -94,10 +117,18 @@ internal fun Modifier.desktopCard(shape: Shape): Modifier {
 internal fun Modifier.desktopCardInset(shape: Shape): Modifier {
     val style = LocalViolenceStyle.current
     val tokens = LocalViolenceAccent.current
-    val insetFill = if (style.enabled && !tokens.neutral) {
-        Color(tokens.accent).copy(alpha = 0.08f)
+    val insetFill = if ((style.enabled || style.pixelfall) && !tokens.neutral) {
+        Color(tokens.accent).copy(alpha = 0.09f)
     } else {
         Color.White.copy(alpha = 0.06f)
+    }
+    if (shape is CornerBasedShape) {
+        return desktopLightweightGlass(
+            shape = shape,
+            fillColor = insetFill,
+            highlightAlpha = 0.42f,
+            borderAlpha = 0.12f,
+        )
     }
     val insetBorder = Brush.verticalGradient(
         listOf(
@@ -216,12 +247,12 @@ internal fun DesktopDialogPanel(
                     onClick = onDismiss,
                 ),
         )
-        val shape = RoundedCornerShape(20.dp)
+        val shape = RoundedCornerShape(22.dp)
         Box(
             Modifier
                 .widthIn(max = maxWidth.dp)
                 .fillMaxWidth()
-                .desktopCard(shape),
+                .desktopCard(shape, withShadow = true),
         ) {
             // Behind the content rather than around it, so it swallows clicks on the panel's own
             // background without eating the rows' own.

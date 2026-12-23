@@ -1,5 +1,19 @@
 package com.music.violence
 
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.PlayCircle
+import com.music.violence.ui.eglass.GlassPopover
+import com.music.violence.ui.eglass.GlassMenuEntry
+import com.music.violence.ui.eglass.GlassMenu
+import com.music.violence.ui.eglass.GlassSearchLayer
+import com.music.violence.ui.eglass.GlassSearch
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.share.LinkNotice
+import com.music.violence.ui.eglass.NFC_RECEIVE_TOAST
+import com.music.violence.ui.eglass.GlassToaster
+import com.music.violence.ui.eglass.GlassToastType
+import com.music.violence.ui.eglass.AppToast
 import com.music.violence.ui.components.GlassBottomSheet
 import android.Manifest
 import android.content.Context
@@ -65,6 +79,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.LocalOverscrollFactory
+import com.music.violence.ui.eglass.LocalEnhancedGlass
+import com.music.violence.ui.eglass.GlassStage
+import com.music.violence.ui.eglass.GlassSharedSkin
+import com.music.violence.ui.eglass.GlassPressLight
+import com.music.violence.ui.components.LocalSharedWidgetSkin
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
@@ -78,19 +98,18 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Upgrade
 import com.music.violence.data.listentogether.ServerConnectionState
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.music.violence.ui.eglass.DropdownMenu
+import com.music.violence.ui.eglass.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.music.violence.ui.eglass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.music.violence.ui.eglass.TextButton
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
@@ -356,6 +375,7 @@ import com.music.violence.ui.player.PlayerDock
 import com.music.violence.ui.screens.DetailScreen
 import com.music.violence.ui.screens.sortedForDetail
 import com.music.violence.ui.screens.ExploreScreen
+import com.music.violence.ui.screens.RadioScreen
 import com.music.violence.ui.screens.LocalFolder
 import com.music.violence.ui.screens.LocalFolderState
 import com.music.violence.ui.screens.LocalFolderTab
@@ -369,16 +389,19 @@ import com.music.violence.data.toGroup
 import com.music.violence.data.settings.LibraryViewType
 import com.music.violence.data.settings.LocalMusicSort
 import com.music.violence.ui.screens.HomeScreen
-import com.music.violence.ui.screens.LibraryGridPage
+import com.music.violence.ui.screens.LibraryAddButton
 import com.music.violence.ui.screens.LibraryScreen
+import com.music.violence.ui.screens.PhoneLibraryShowAll
+import com.music.violence.ui.screens.rememberPhoneLibrary
+import com.music.violence.ui.screens.toggleLibraryPin
 import com.music.violence.ui.screens.MoodGenrePlaylistsScreen
 import com.music.violence.ui.screens.SearchScreen
 import com.music.violence.data.settings.SongSort
 import com.music.violence.ui.onboarding.OnboardingScreen
+import com.music.violence.ui.replay.PageBarIcons
+import com.music.violence.ui.replay.ReplayOverlays
 import com.music.violence.ui.replay.ReplayScreen
 import com.music.violence.ui.replay.cards
-import com.music.violence.ui.replay.ReplayShareSheet
-import com.music.violence.ui.replay.ReplayStories
 import com.music.violence.ui.replay.ReplayStoryPage
 import com.music.violence.ui.replay.rememberReplayState
 import com.music.violence.ui.theme.ViolenceTheme
@@ -393,7 +416,6 @@ import com.music.violence.ui.violencestyle.ViolenceStyledTheme
 import com.music.violence.ui.theme.rememberArtworkPalette
 import com.music.violence.data.canvas.AppleArtistArtRepository
 import com.music.violence.data.canvas.keyColors
-import com.music.violence.ui.theme.SystemBarIcons
 import com.music.violence.ui.utils.guardSheetFromContentTouches
 import com.music.violence.ui.utils.rememberIosOverscrollFactory
 import com.music.violence.ui.performance.resolvePerformanceRefreshRate
@@ -442,6 +464,8 @@ class MainActivity : AppCompatActivity() {
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
+            val enhancedGlass by AppSettings.enhancedLiquidGlass.collectAsStateWithLifecycle()
+            val noDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
@@ -485,12 +509,34 @@ class MainActivity : AppCompatActivity() {
                 // The page as a still, for the dialogs and sheets that are drawn in windows of
                 // their own and so cannot sample the page live (see AppStill).
                 val appStill = rememberSnapshotBackdrop().let { remember(it) { AppStill(it) } }
+                // Enhanced Liquid Glass: every press lets light into what it lands on, and the
+                // controls the shared module draws are drawn in the same glass.
+                val plainIndication = LocalIndication.current
+                val pressLight = remember(darkTheme) { GlassPressLight(darkTheme) }
+                val oceanContext = LocalContext.current
+                val oceanClip = remember { com.music.violence.ui.components.OceanGif.clip(oceanContext) }
+                val uiEffectsMask by AppSettings.uiEffectsMask.collectAsStateWithLifecycle()
+                val uiEffects = remember(uiEffectsMask) {
+                    com.music.violence.ui.effects.UiEffectsConfig.fromMask(uiEffectsMask)
+                }
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
-                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                    LocalLiquidGlassEnabled provides (liquidGlassEnabled || enhancedGlass),
+                    LocalEnhancedGlass provides enhancedGlass,
+                    LocalSharedWidgetSkin provides GlassSharedSkin.takeIf { enhancedGlass },
+                    LocalIndication provides if (enhancedGlass) pressLight else plainIndication,
                     com.music.violence.ui.player.LocalGlassDisc provides glassDisc,
                     LocalAppBackdrop provides appBackdrop,
                     LocalAppStill provides appStill,
+                    com.music.violence.ui.components.LocalOceanClip provides oceanClip,
+                    com.music.violence.ui.components.LocalOceanVideo provides { m, motion, shade ->
+                        com.music.violence.ui.components.OceanVideoBackground(
+                            modifier = m,
+                            motion = motion,
+                            shade = shade,
+                        )
+                    },
+                    com.music.violence.ui.effects.LocalUiEffects provides uiEffects,
                 ) {
                 // The window's width, measured rather than asked for.
                 //
@@ -509,13 +555,36 @@ class MainActivity : AppCompatActivity() {
                         .snapshotBackdropSource(appStill.backdrop)
                         .background(windowBackground),
                 ) {
-                    ViolenceBackground()
-                    ViolenceApp(
-                        darkTheme = darkTheme,
-                        windowWidth = maxWidth,
-                        windowHeight = maxHeight,
-                        appBackdrop = appBackdrop,
-                    )
+                    val width = maxWidth
+                    val height = maxHeight
+                    // Where this window's glass menus, dialogs and notices are drawn: over
+                    // the page, which they can then bend.
+                    GlassStage(
+                        backdrop = appBackdrop.takeIf { enhancedGlass && isGlassSupported() && !noDynamicBlur },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            ViolenceBackground()
+                            val uiEffectsActive = uiEffects.dither &&
+                                com.music.violence.ui.rememberIsForeground() &&
+                                !AppSettings.reduceAnimation.collectAsStateWithLifecycle().value
+                            if (uiEffects.dither) {
+                                val ditherAccent = com.music.violence.ui.violencestyle.LocalViolenceShared.current?.accent
+                                    ?: MaterialTheme.colorScheme.primary
+                                com.music.violence.ui.effects.DitherBackgroundLayer(
+                                    enabled = true,
+                                    accent = ditherAccent,
+                                    active = uiEffectsActive,
+                                )
+                            }
+                            ViolenceApp(
+                                darkTheme = darkTheme,
+                                windowWidth = width,
+                                windowHeight = height,
+                                appBackdrop = appBackdrop,
+                            )
+                        }
+                    }
                 }
                 }
             }
@@ -699,10 +768,14 @@ private fun ViolenceApp(
     // Library cards use the same Replay page as every other entry point, but
     // category cards ask it to start at their matching ranked section.
     var replayLandingPage by rememberSaveable { mutableStateOf(ReplayStoryPage.INTRO) }
-    var replayStory by rememberSaveable { mutableStateOf<ReplayStoryPage?>(null) }
-    var showReplayShare by rememberSaveable { mutableStateOf(false) }
+    // Kept as states as well as read as values: [ReplayOverlays] draws from them and sets them.
+    val replayStoryState = rememberSaveable { mutableStateOf<ReplayStoryPage?>(null) }
+    var replayStory by replayStoryState
+    val replayShareState = rememberSaveable { mutableStateOf(false) }
+    var showReplayShare by replayShareState
     /** Which story card the share sheet is for, or null for the whole Replay. */
-    var replaySharePage by rememberSaveable { mutableStateOf<ReplayStoryPage?>(null) }
+    val replaySharePageState = rememberSaveable { mutableStateOf<ReplayStoryPage?>(null) }
+    var replaySharePage by replaySharePageState
     var showSpotifyCanvasAuth by remember { mutableStateOf(false) }
 
     // Hosted here rather than inside SourcesScreen so its frosted card has
@@ -907,8 +980,9 @@ private fun ViolenceApp(
         if (reorderTarget?.browseId != detail?.browseId) reorderTarget = null
     }
 
-    SystemBarIcons(
-        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null && !onboardingVisible,
+    PageBarIcons(
+        dark = !darkTheme && !showNowPlaying && replayStory == null && !onboardingVisible,
+        route = route,
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
@@ -942,12 +1016,40 @@ private fun ViolenceApp(
             showUpdateDialog = true
         }
     }
+    // Show the update popup every time the user returns to the app (skipping config changes like rotation).
+    val updateLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val updateCheckScope = rememberCoroutineScope()
+    DisposableEffect(updateLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    if ((context as? android.app.Activity)?.isChangingConfigurations != true) {
+                        updateDialogShown = false
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    if (AppSettings.autoCheckUpdates.value) {
+                        updateCheckScope.launch { AppUpdateChecker.check(context) }
+                    }
+                    if (AppUpdateChecker.available.value != null && !updateDialogShown) {
+                        updateDialogShown = true
+                        showUpdateDialog = true
+                    }
+                }
+                else -> Unit
+            }
+        }
+        updateLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { updateLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val exploreState by viewModel.explore.collectAsStateWithLifecycle()
+    val radioState by viewModel.radio.collectAsStateWithLifecycle()
     val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
+    val phoneLibrary = rememberPhoneLibrary(libraryState)
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     val libraryResults by viewModel.libraryResults.collectAsStateWithLifecycle()
@@ -978,7 +1080,7 @@ private fun ViolenceApp(
         activeJamInviteServer = invite.serverUrl
         activeJamInviteAuto = invite.autoJoin
         if (invite.autoJoin) {
-            Toast.makeText(context, context.getString(R.string.jam_auto_joining, invite.fromName.orEmpty()), Toast.LENGTH_SHORT).show()
+            AppToast.show(context, context.getString(R.string.jam_auto_joining, invite.fromName.orEmpty()), Toast.LENGTH_SHORT)
         }
         dismissPlayer()
         replayStory = null
@@ -1156,7 +1258,7 @@ private fun ViolenceApp(
     val controller = rememberMediaController()
     val player = rememberPlayerState(controller)
     // Violence Style: tell the accent engine which artwork is playing (a plain value write).
-    androidx.compose.runtime.SideEffect { ViolenceStyleSong.report(player.song?.thumbnailUrl, showNowPlaying) }
+    androidx.compose.runtime.SideEffect { ViolenceStyleSong.report(player.song?.thumbnailUrl, showNowPlaying, player.isPlaying) }
     // A music video's picture follows this controller's clock — see [MusicVideoEngine].
     DisposableEffect(controller) {
         MusicVideoEngine.attach(controller)
@@ -1176,8 +1278,13 @@ private fun ViolenceApp(
     var queueNotice by remember { mutableStateOf<QueueActionNotice?>(null) }
     var queueNoticeId by remember { mutableIntStateOf(0) }
     val showQueueNotice: (String) -> Unit = { message ->
-        queueNoticeId += 1
-        queueNotice = QueueActionNotice(queueNoticeId, message)
+        // While Enhanced Liquid Glass is on the strip above the mini player is a toast.
+        if (AppSettings.enhancedLiquidGlass.value && GlassToaster.onScreen) {
+            GlassToaster.show(message, duration = 3_000L, key = "queue-notice")
+        } else {
+            queueNoticeId += 1
+            queueNotice = QueueActionNotice(queueNoticeId, message)
+        }
     }
     LaunchedEffect(queueNotice?.id) {
         val shown = queueNotice ?: return@LaunchedEffect
@@ -1282,6 +1389,7 @@ private fun ViolenceApp(
     val homeListState = rememberLazyListState()
     val exploreListState = rememberLazyListState()
     val moodGenreListState = rememberLazyListState()
+    val radioListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
@@ -1290,6 +1398,7 @@ private fun ViolenceApp(
     val currentListState = when (selectedTab) {
         TAB_HOME -> homeListState
         TAB_EXPLORE -> if (selectedMoodGenre == null) exploreListState else moodGenreListState
+        TAB_RADIO -> radioListState
         TAB_LIBRARY -> libraryListState
         else -> searchListState
     }
@@ -1298,12 +1407,14 @@ private fun ViolenceApp(
     // line under the top bar, so the state has to be visible to both.
     val homePull = rememberPullToRefreshState()
     val explorePull = rememberPullToRefreshState()
+    val radioPull = rememberPullToRefreshState()
     val libraryPull = rememberPullToRefreshState()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val currentFeed = when {
         route != null || detail != null -> null
         selectedTab == TAB_HOME -> MainViewModel.Feed.HOME
         selectedTab == TAB_EXPLORE -> MainViewModel.Feed.EXPLORE
+        selectedTab == TAB_RADIO -> MainViewModel.Feed.RADIO
         selectedTab == TAB_LIBRARY -> MainViewModel.Feed.LIBRARY
         else -> null
     }
@@ -1314,11 +1425,14 @@ private fun ViolenceApp(
         // Likewise for Library: a playlist created or a song liked since it
         // was last fetched is a change to exactly this page.
         if (currentFeed == MainViewModel.Feed.LIBRARY) viewModel.onLibraryShown()
+        // And Radio, whose stations belong to whoever is signed in.
+        if (currentFeed == MainViewModel.Feed.RADIO) viewModel.onRadioShown()
     }
 
     val currentPull = when (currentFeed) {
         MainViewModel.Feed.HOME -> homePull
         MainViewModel.Feed.EXPLORE -> explorePull
+        MainViewModel.Feed.RADIO -> radioPull
         MainViewModel.Feed.LIBRARY -> libraryPull
         null -> null
     }
@@ -1398,6 +1512,7 @@ private fun ViolenceApp(
     val homeLabel = stringResource(R.string.home)
     val playLabel = stringResource(R.string.play)
     val exploreLabel = stringResource(R.string.explore)
+    val radioLabel = stringResource(R.string.radio)
     val libraryLabel = stringResource(R.string.library)
     val searchLabel = stringResource(R.string.search)
     val historyLabel = stringResource(R.string.history)
@@ -1405,10 +1520,11 @@ private fun ViolenceApp(
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
-    val tabs = remember(homeLabel, exploreLabel, libraryLabel, searchLabel) {
+    val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, searchLabel) {
         listOf(
             BottomTab(homeLabel, ViolenceIcons.Home),
             BottomTab(exploreLabel, ViolenceIcons.TabExplore),
+            BottomTab(radioLabel, ViolenceIcons.TabRadio),
             BottomTab(libraryLabel, ViolenceIcons.TabLibrary),
             BottomTab(searchLabel, ViolenceIcons.TabSearch),
         )
@@ -1741,13 +1857,13 @@ private fun ViolenceApp(
                     limit = INITIAL_RADIO_TRACKS,
                 ).getOrElse {
                     if (request == playRequestGeneration) {
-                        Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT, type = GlassToastType.Error)
                     }
                     return@launch
                 }
                 if (related.isEmpty()) {
                     if (request == playRequestGeneration) {
-                        Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT, type = GlassToastType.Error)
                     }
                     return@launch
                 }
@@ -1785,22 +1901,56 @@ private fun ViolenceApp(
                 // Make this station — never the queue from before it — what a
                 // fresh process restores, even if it is killed immediately.
                 activeController.commitRadioQueue()
-                Toast.makeText(
+                AppToast.show(
                     context,
                     context.getString(R.string.radio_started, song.title),
                     Toast.LENGTH_SHORT,
-                ).show()
+                    type = GlassToastType.Success,
+                )
             }
+        }
+    }
+    /**
+     * Fetches a station's queue and puts it on in place of the current one,
+     * the way [startRadio] does: loaded first, so a failed request leaves what
+     * is playing alone, and AutoPlay carries it on past its last track.
+     */
+    fun startStation(
+        label: String,
+        sourceType: PlaybackSourceType,
+        sourceId: String?,
+        queue: suspend () -> Result<List<Song>>,
+    ) {
+        if (controller == null || refusedByHost()) return
+        val request = ++playRequestGeneration
+        scope.launch {
+            val songs = queue().getOrNull().orEmpty()
+            if (request != playRequestGeneration) return@launch
+            val activeController = controller ?: return@launch
+            if (songs.isEmpty()) {
+                AppToast.show(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT, type = GlassToastType.Error)
+                return@launch
+            }
+            val station = songs.map {
+                it.copy(
+                    radioName = label,
+                    playbackSource = label,
+                    playbackSourceType = sourceType,
+                    playbackSourceId = sourceId,
+                )
+            }
+            activeRadioSeed = null
+            activeController.beginRadioQueue()
+            activeController.playSongs(station, 0)
+            activeController.commitRadioQueue()
         }
     }
     /**
      * A Top Picks card: opens the release, or starts the station behind it.
      *
      * A station is YouTube Music's own queue for it — the Supermix, the
-     * artist's Mix, a mood playlist's radio — fetched only now, on the tap,
-     * and loaded before the player is touched so a failed request leaves the
-     * current queue playing. It then replaces the queue the way [startRadio]
-     * does, and AutoPlay carries it on past its last track.
+     * artist's Mix, a mood playlist's radio — fetched only now, on the tap.
+     * See [startStation].
      */
     val openTopPick: (TopPick, String) -> Unit = { pick, label ->
         val browseId = pick.browseId
@@ -1811,29 +1961,9 @@ private fun ViolenceApp(
                 subtitle = pick.artistName.orEmpty(),
                 thumbnailUrl = pick.images.firstOrNull(),
             )
-        } else if (controller != null && !refusedByHost()) {
-            val request = ++playRequestGeneration
-            scope.launch {
-                val songs = TopPicks.queue(pick).getOrNull().orEmpty()
-                if (request != playRequestGeneration) return@launch
-                val activeController = controller ?: return@launch
-                if (songs.isEmpty()) {
-                    Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                val sourceId = pick.watch?.playlistId ?: pick.mood?.name
-                val station = songs.map {
-                    it.copy(
-                        radioName = label,
-                        playbackSource = label,
-                        playbackSourceType = PlaybackSourceType.HOME,
-                        playbackSourceId = sourceId,
-                    )
-                }
-                activeRadioSeed = null
-                activeController.beginRadioQueue()
-                activeController.playSongs(station, 0)
-                activeController.commitRadioQueue()
+        } else {
+            startStation(label, PlaybackSourceType.HOME, pick.watch?.playlistId ?: pick.mood?.name) {
+                TopPicks.queue(pick)
             }
         }
     }
@@ -1911,6 +2041,31 @@ private fun ViolenceApp(
             }
         }
     }
+    // A song picked from the queue's listening history: played now, slotted in
+    // after the current one so the rest of the queue carries on behind it.
+    val playRecent: (Song) -> Unit = { song ->
+        scope.launch {
+            if (refusedByHost()) return@launch
+            controller?.let {
+                if (ListenTogether.state.value.inParty) {
+                    val upcoming = (it.mediaItemCount - (it.currentMediaItemIndex + 1)).coerceAtLeast(0)
+                    if (upcoming >= 25) {
+                        showQueueNotice(context.getString(R.string.party_queue_full, 25))
+                        return@launch
+                    }
+                }
+                val at = (it.currentMediaItemIndex + 1).coerceAtMost(it.mediaItemCount)
+                val queued = song.copy(
+                    playbackSource = historyLabel,
+                    playbackSourceType = PlaybackSourceType.HISTORY,
+                    playbackSourceId = null,
+                ).asQueueEntry(QueueTier.USER_QUEUE)
+                it.addMediaItem(at, queued.toMediaItem())
+                it.seekTo(at, 0L)
+                it.play()
+            }
+        }
+    }
     val onSongSwipe: (Song) -> Unit = { song ->
         if (AppSettings.swipeToPlayNext.value) playNext(song) else addToQueue(song)
     }
@@ -1958,11 +2113,12 @@ private fun ViolenceApp(
                 ?.firstOrNull()
                 ?.item
             if (hit == null) {
-                Toast.makeText(
+                AppToast.show(
                     context,
                     context.getString(R.string.couldnt_find, name),
                     Toast.LENGTH_SHORT,
-                ).show()
+                    type = GlassToastType.Error,
+                )
             } else {
                 viewModel.openDetail(
                     hit.browseId,
@@ -2066,11 +2222,12 @@ private fun ViolenceApp(
             is LinkRequest.Track -> {
                 val song = YtMusicRepository.trackLinks(request.videoId).getOrNull()
                 if (song == null) {
-                    Toast.makeText(
+                    AppToast.show(
                         context,
                         context.getString(R.string.couldnt_open_link),
                         Toast.LENGTH_SHORT,
-                    ).show()
+                        type = GlassToastType.Error,
+                    )
                 } else {
                     // A link is one song named on purpose, which is exactly the
                     // case [playRadio] exists for: play it and let AutoPlay
@@ -2224,13 +2381,13 @@ private fun ViolenceApp(
         when {
             target.songs.isNotEmpty() -> stamp(target.songs)
             target.browseId == null ->
-                Toast.makeText(context, context.getString(R.string.no_tracks_here), Toast.LENGTH_SHORT).show()
+                AppToast.show(context, context.getString(R.string.no_tracks_here), Toast.LENGTH_SHORT)
             else -> viewModel.collectSongs(target.browseId, target.thumbnailUrl) { result ->
                 result.fold(
                     onSuccess = stamp,
                     onFailure = {
                         val message = it.message ?: context.getString(R.string.couldnt_load_tracks)
-                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, message, Toast.LENGTH_SHORT)
                     },
                 )
             }
@@ -2269,9 +2426,7 @@ private fun ViolenceApp(
             }
             // The one case where refusing is fatal: below API 29 there is no
             // other way to reach the Music folder.
-            else -> Toast
-                .makeText(context, context.getString(R.string.storage_required_save), Toast.LENGTH_SHORT)
-                .show()
+            else -> AppToast.show(context, context.getString(R.string.storage_required_save), Toast.LENGTH_SHORT, type = GlassToastType.Error)
         }
     }
     val mediaPermissionLauncher = rememberLauncherForActivityResult(
@@ -2282,7 +2437,7 @@ private fun ViolenceApp(
             viewModel.reloadLocalDetail("local:downloads")
             viewModel.loadLibrarySongs()
         } else {
-            Toast.makeText(context, context.getString(R.string.storage_required_read), Toast.LENGTH_SHORT).show()
+            AppToast.show(context, context.getString(R.string.storage_required_read), Toast.LENGTH_SHORT, type = GlassToastType.Error)
         }
     }
     val mediaPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -2431,11 +2586,12 @@ private fun ViolenceApp(
             // normally needs no toast — but a refused one leaves the row exactly
             // as it was, and a button that visibly does nothing is worse than a
             // long message. So this one is said whatever the count.
-            blocked -> Toast.makeText(
+            blocked -> AppToast.show(
                 context,
                 context.getString(R.string.wifi_only_download_refusal),
                 Toast.LENGTH_LONG,
-            ).show()
+                type = GlassToastType.Error,
+            )
             requested.size > 1 -> {
                 val message = if (songs.isEmpty()) {
                     context.getString(R.string.already_downloaded)
@@ -2446,7 +2602,7 @@ private fun ViolenceApp(
                         songs.size,
                     )
                 }
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                AppToast.show(context, message, Toast.LENGTH_SHORT)
             }
         }
     }
@@ -2707,6 +2863,7 @@ private fun ViolenceApp(
                 }
             },
             onRemoveFromQueue = { controller?.removeMediaItem(it) },
+            onPlayRecent = playRecent,
             onMoveInQueue = { from, to -> controller?.moveMediaItem(from, to) },
             onQueueDragActiveChange = { active -> controller?.setQueueDragActive(active) },
             // The enriched copy, not player.song — otherwise the menu
@@ -2764,11 +2921,12 @@ private fun ViolenceApp(
                                 BrowseType.ARTIST,
                             )
                         } else {
-                            Toast.makeText(
+                            AppToast.show(
                                 context,
                                 context.getString(R.string.couldnt_find, name),
                                 Toast.LENGTH_SHORT,
-                            ).show()
+                                type = GlassToastType.Error,
+                            )
                         }
                     }
                 }
@@ -2808,6 +2966,10 @@ private fun ViolenceApp(
                         navigator.push(AppRoute.Replay)
                     }
                     PlaybackSourceType.EXPLORE -> selectedTab = TAB_EXPLORE
+                    PlaybackSourceType.RADIO -> {
+                        viewModel.closeMoodGenre()
+                        selectedTab = TAB_RADIO
+                    }
                     PlaybackSourceType.SHARED_LINK -> {
                         val id = sourceId ?: return@openSource
                         context.startActivity(
@@ -3031,22 +3193,15 @@ private fun ViolenceApp(
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute is AppRoute.LibraryShowAll) {
-                            pageRoute.shelf.let { shelf ->
-                                LibraryGridPage(
-                                    shelf = shelf,
-                                    gridState = libraryShowAllGridState,
-                                    onItemClick = onLibraryItemClick,
-                                    onItemLongPress = onBrowseLongPress,
-                                    // Only the Playlists shelf can grow one — see
-                                    // [PlaylistShelf].
-                                    onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
-                                        { creatingPlaylist = true }
-                                    } else {
-                                        null
-                                    },
-                                    contentPadding = listPadding,
-                                )
-                            }
+                            PhoneLibraryShowAll(
+                                library = phoneLibrary,
+                                opened = pageRoute.shelf,
+                                gridState = libraryShowAllGridState,
+                                onItemClick = onLibraryItemClick,
+                                onItemLongPress = phoneLibrary.rememberLongPress(openBrowseMenu, onBrowseLongPress),
+                                onNewPlaylist = { creatingPlaylist = true },
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute == AppRoute.Moods) {
                             MoodGridPage(
                                 gridState = moodsGridState,
@@ -3514,6 +3669,10 @@ private fun ViolenceApp(
                                 onTopPickClick = openTopPick,
                                 onMoodClick = playMood,
                                 onMoodsShowAll = { navigator.push(AppRoute.Moods) },
+                                onRecentsShowAll = {
+                                    navigator.push(AppRoute.History)
+                                    viewModel.loadHistory()
+                                },
                                 artworkMotion = artworkMotion,
                                 onTopPickLongPress = { pick ->
                                     pick.browseId?.let { browseId ->
@@ -3570,6 +3729,34 @@ private fun ViolenceApp(
                                 refreshing = MainViewModel.Feed.EXPLORE in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
                                 pullState = explorePull,
+                                contentPadding = listPadding,
+                            )
+                            TAB_RADIO -> RadioScreen(
+                                state = radioState,
+                                categories = exploreState,
+                                signedIn = signedIn,
+                                listState = radioListState,
+                                onStation = { station, label ->
+                                    startStation(label, PlaybackSourceType.RADIO, station.watch.playlistId) {
+                                        YtMusicRepository.watchQueue(station.watch)
+                                    }
+                                },
+                                onMood = { mood, title ->
+                                    startStation(title, PlaybackSourceType.RADIO, mood.name) {
+                                        TopPicks.queue(TopPicks.moodStation(mood))
+                                    }
+                                },
+                                onMoodsShowAll = { navigator.push(AppRoute.Moods) },
+                                onGenre = { genre ->
+                                    startStation(genre.title, PlaybackSourceType.RADIO, genre.browseId) {
+                                        TopPicks.genreQueue(genre.browseId, genre.params)
+                                    }
+                                },
+                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                onRetry = viewModel::loadRadio,
+                                refreshing = MainViewModel.Feed.RADIO in refreshing,
+                                onRefresh = { viewModel.refresh(MainViewModel.Feed.RADIO) },
+                                pullState = radioPull,
                                 contentPadding = listPadding,
                             )
                             TAB_SEARCH -> SearchScreen(
@@ -3706,7 +3893,9 @@ private fun ViolenceApp(
                                 showField = false,
                                 // The settings page's own two-state selector, so the
                                 // app has one look for "pick one of these".
-                                sourceSwitcher = {
+                                // The glass search bar carries these as its own buttons, so no second row.
+                                sourceSwitcher = if (enhancedGlass()) null else {
+                                    {
                                     SegmentedControl(
                                         options = listOf(
                                             stringResource(R.string.search_source_youtube),
@@ -3716,6 +3905,7 @@ private fun ViolenceApp(
                                         selectedIndex = searchSource.ordinal,
                                         onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
                                     )
+                                    }
                                 },
                                 searchingLibrary = searchSource == SearchSource.LIBRARY,
                                 libraryResults = libraryResults,
@@ -3762,9 +3952,9 @@ private fun ViolenceApp(
                                 onShelfItemClick = onLibraryItemClick,
                                 // Every shelf here has a menu behind it now — the account's
                                 // own playlists get rename and delete on top of what a saved
-                                // album or a Liked Music card gets. Holding an artist still
-                                // does nothing; see [onBrowseLongPress].
-                                onShelfItemLongPress = onBrowseLongPress,
+                                // album or a Liked Music card gets. For artists, see
+                                // [PhoneLibrary.rememberLongPress].
+                                onShelfItemLongPress = phoneLibrary.rememberLongPress(openBrowseMenu, onBrowseLongPress),
                                 onNewPlaylist = { creatingPlaylist = true },
                                 onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
                                 onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
@@ -3778,8 +3968,10 @@ private fun ViolenceApp(
                                             replayLandingPage = page
                                             navigator.push(AppRoute.Replay)
                                         },
+                                        redesigned = phoneLibrary.redesigned,
                                     )
                                 },
+                                redesign = phoneLibrary.redesign,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onRetry = viewModel::loadLibrary,
                                 refreshing = MainViewModel.Feed.LIBRARY in refreshing,
@@ -3952,21 +4144,42 @@ private fun ViolenceApp(
                                     searchFocusRequested = false
                                 }
                             }
-                            SearchField(
-                                query = query,
-                                onQueryChange = viewModel::onQueryChange,
-                                onSubmit = viewModel::submitSearch,
-                                focusRequester = searchFieldFocus,
-                                placeholder = org.jetbrains.compose.resources.stringResource(
-                                    if (searchSource == SearchSource.LIBRARY) {
-                                        SharedRes.string.search_library_hint
-                                    } else if (searchSource == SearchSource.ADDONS) {
-                                        SharedRes.string.search_addons_hint
-                                    } else {
-                                        SharedRes.string.search_hint
-                                    },
-                                ),
+                            val hint = org.jetbrains.compose.resources.stringResource(
+                                if (searchSource == SearchSource.LIBRARY) {
+                                    SharedRes.string.search_library_hint
+                                } else if (searchSource == SearchSource.ADDONS) {
+                                    SharedRes.string.search_addons_hint
+                                } else {
+                                    SharedRes.string.search_hint
+                                },
                             )
+                            if (enhancedGlass()) {
+                                // The places it looks bud off the end of the empty field.
+                                GlassSearch(
+                                    query = query,
+                                    onQueryChange = viewModel::onQueryChange,
+                                    onSubmit = viewModel::submitSearch,
+                                    placeholder = hint,
+                                    focusRequester = searchFieldFocus,
+                                    layers = searchLayers(),
+                                    selectedLayer = searchSource.ordinal,
+                                    onLayer = { onSearchSourceChange(SearchSource.entries[it]) },
+                                    completion = searchSuggestions.firstOrNull {
+                                        searchSource == SearchSource.YOUTUBE && it.length > query.length && it.startsWith(query, ignoreCase = true)
+                                    },
+                                    height = 44.dp,
+                                    minFieldWidth = 64.dp,
+                                    backdrop = appBackdrop.takeIf { glassSamplesBackdrop },
+                                )
+                            } else {
+                                SearchField(
+                                    query = query,
+                                    onQueryChange = viewModel::onQueryChange,
+                                    onSubmit = viewModel::submitSearch,
+                                    focusRequester = searchFieldFocus,
+                                    placeholder = hint,
+                                )
+                            }
                         }
                     } else null,
                     actions = {
@@ -3974,57 +4187,59 @@ private fun ViolenceApp(
                         // round-trip time is meaningful while coordinating a
                         // party, but would be noise in the rest of the app.
                         if (route == AppRoute.ListenTogether) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            ) {
-                                when (val state = partyServerStatus) {
-                                    is ServerConnectionState.CustomFallback -> {
-                                        Icon(
-                                            Icons.Rounded.CloudOff,
-                                            contentDescription = stringResource(R.string.listen_together_top_bar_fallback, stringResource(R.string.listen_together_ping, state.latencyMs)),
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = stringResource(R.string.listen_together_ping, state.latencyMs),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.error,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    is ServerConnectionState.CustomOnline -> {
-                                        Text(
-                                            text = stringResource(R.string.listen_together_ping, state.latencyMs),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    is ServerConnectionState.DefaultOnline -> {
-                                        Text(
-                                            text = stringResource(R.string.listen_together_ping, state.latencyMs),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    ServerConnectionState.Checking -> {
-                                        Text(
-                                            text = stringResource(R.string.listen_together_server_checking),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    ServerConnectionState.Offline -> {
-                                        Text(
-                                            text = stringResource(R.string.listen_together_server_offline_dash),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.error,
-                                            maxLines = 1,
-                                        )
+                            PartyServerPopover(partyServerStatus) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                ) {
+                                    when (val state = partyServerStatus) {
+                                        is ServerConnectionState.CustomFallback -> {
+                                            Icon(
+                                                Icons.Rounded.CloudOff,
+                                                contentDescription = stringResource(R.string.listen_together_top_bar_fallback, stringResource(R.string.listen_together_ping, state.latencyMs)),
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = stringResource(R.string.listen_together_ping, state.latencyMs),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.error,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        is ServerConnectionState.CustomOnline -> {
+                                            Text(
+                                                text = stringResource(R.string.listen_together_ping, state.latencyMs),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        is ServerConnectionState.DefaultOnline -> {
+                                            Text(
+                                                text = stringResource(R.string.listen_together_ping, state.latencyMs),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        ServerConnectionState.Checking -> {
+                                            Text(
+                                                text = stringResource(R.string.listen_together_server_checking),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        ServerConnectionState.Offline -> {
+                                            Text(
+                                                text = stringResource(R.string.listen_together_server_offline_dash),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.error,
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -4050,6 +4265,17 @@ private fun ViolenceApp(
                         // None on Settings or the pages opened from it: those are
                         // about the account, and the photo would only reopen them.
                         if (!(route != null && AppRoute.Settings in navigator)) {
+                            // The redesigned Library's "+", on the tab and on its Playlists page.
+                            val onPlaylistsPage = (route as? AppRoute.LibraryShowAll)?.shelf?.title ==
+                                YtMusicRepository.PLAYLISTS_SHELF
+                            if (phoneLibrary.redesigned &&
+                                (onPlaylistsPage || (route == null && detail == null && selectedTab == TAB_LIBRARY))
+                            ) {
+                                LibraryAddButton(
+                                    onNewPlaylist = { creatingPlaylist = true },
+                                    onImport = { showSpotifyImportDialog = true },
+                                )
+                            }
                             // Left of the account photo, and only on Library itself:
                             // a history is a record of what was played, which reads
                             // as that tab's business rather than every tab's.
@@ -4073,29 +4299,33 @@ private fun ViolenceApp(
                             // the one thing a playlist or album card carries: a
                             // title.
                             if (route is AppRoute.LibraryShowAll || (route == null && detail == null && selectedTab == TAB_LIBRARY)) {
-                                Box {
-                                    IconButton(onClick = { librarySortMenuOpen = true }) {
-                                        Icon(
-                                            Icons.Rounded.Sort,
-                                            contentDescription = stringResource(R.string.sort_library),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = librarySortMenuOpen,
-                                        onDismissRequest = { librarySortMenuOpen = false },
-                                    ) {
-                                        LibrarySort.entries.forEach { option ->
-                                            DropdownMenuItem(
-                                                text = { Text(option.localizedLabel()) },
-                                                trailingIcon = if (option == librarySort) {
-                                                    { Icon(Icons.Rounded.Check, contentDescription = null) }
-                                                } else null,
-                                                onClick = {
-                                                    AppSettings.setLibrarySort(option)
-                                                    librarySortMenuOpen = false
-                                                },
+                                if (enhancedGlass()) {
+                                    LibrarySortGlassMenu(librarySort)
+                                } else {
+                                    Box {
+                                        IconButton(onClick = { librarySortMenuOpen = true }) {
+                                            Icon(
+                                                Icons.Rounded.Sort,
+                                                contentDescription = stringResource(R.string.sort_library),
+                                                tint = MaterialTheme.colorScheme.onSurface,
                                             )
+                                        }
+                                        DropdownMenu(
+                                            expanded = librarySortMenuOpen,
+                                            onDismissRequest = { librarySortMenuOpen = false },
+                                        ) {
+                                            LibrarySort.entries.forEach { option ->
+                                                DropdownMenuItem(
+                                                    text = { Text(option.localizedLabel()) },
+                                                    trailingIcon = if (option == librarySort) {
+                                                        { Icon(Icons.Rounded.Check, contentDescription = null) }
+                                                    } else null,
+                                                    onClick = {
+                                                        AppSettings.setLibrarySort(option)
+                                                        librarySortMenuOpen = false
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -4572,6 +4802,7 @@ private fun ViolenceApp(
                 value = song.localUri == null &&
                     withContext(Dispatchers.IO) { AudioCache.holds(song.videoId) }
             }
+            val previewingVideoId by com.music.violence.playback.BestPartPreviewer.previewingVideoId.collectAsStateWithLifecycle()
             SongActionsMenu(
                 song = song,
                 signedIn = signedIn,
@@ -4655,7 +4886,7 @@ private fun ViolenceApp(
                     {
                         songActions = null
                         viewModel.removeFromHistory(token, onFailure = {
-                            Toast.makeText(context, R.string.remove_from_history_failed, Toast.LENGTH_SHORT).show()
+                            AppToast.show(context, R.string.remove_from_history_failed, Toast.LENGTH_SHORT, type = GlassToastType.Error)
                         })
                     }
                 },
@@ -4748,7 +4979,7 @@ private fun ViolenceApp(
                             // one thing the system's own paste confirmation
                             // doesn't say, and an empty log is a real
                             // outcome worth seeing rather than a silent one.
-                            Toast.makeText(
+                            AppToast.show(
                                 context,
                                 context.resources.getQuantityString(
                                     R.plurals.log_copied_line_count,
@@ -4756,7 +4987,8 @@ private fun ViolenceApp(
                                     text.lineSequence().count(),
                                 ),
                                 Toast.LENGTH_SHORT,
-                            ).show()
+                                type = GlassToastType.Success,
+                            )
                         }
                     }
                 } else {
@@ -4770,6 +5002,15 @@ private fun ViolenceApp(
                 } else {
                     null
                 },
+                onPreviewBestPart = if (!fromPlayer && song.videoId.isNotBlank()) {
+                    {
+                        com.music.violence.playback.BestPartPreviewer.toggle(context, song)
+                        songActions = null
+                    }
+                } else {
+                    null
+                },
+                isPreviewingBestPart = previewingVideoId == song.videoId,
             )
         }
         // ---- Now Playing ----
@@ -4862,144 +5103,113 @@ private fun ViolenceApp(
                     if (!reducePlayerMotion) playerSheetMotion.attachWindow(sheetWindow)
                     onDispose { }
                 }
-                Box(
-                    Modifier
-                        // Where the app is holding the player, if it is — see
-                        // [PlayerSheetMotion.contentOffsetPx]. Placement only.
-                        .offset { IntOffset(0, playerSheetMotion.contentOffsetPx()) }
-                        // The dim behind the player, from the window's top to
-                        // its bottom whatever the player's offset, and as deep
-                        // as the player is open.
-                        .drawBehind {
-                            val open = playerDock.openFraction()
-                            // Not at all under a portrait player that is fully up:
-                            // its own background is opaque, and a full-screen
-                            // blend behind it is paid on every frame the window
-                            // draws for nothing anyone can see.
-                            if (!reducePlayerMotion && open > 0f && !(open >= 1f && playerDock.attached)) {
-                                val top = playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f
-                                drawRect(
-                                    color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * open),
-                                    topLeft = Offset(0f, -top.toInt().toFloat()),
-                                    size = Size(size.width, size.height),
-                                )
-                            }
-                        }
-                        .guardSheetFromContentTouches(nowPlayingSheetState)
-                        // The sheet fills the window, so its height is the
-                        // whole of its travel: hidden sits that far down.
-                        .onSizeChanged {
-                            playerDock.sheetTravel = it.height.toFloat()
-                            playerSheetMotion.laidOut = true
-                        },
-                ) {
-                    // The still the ⋯ menu below blurs under its panel — taken
-                    // by the tap that opens it (see onOpenMenu), not the player
-                    // live, which re-rendered all of it under the panel on every
-                    // frame anything in it moved (see [SnapshotBackdrop]). Let
-                    // go once the menu has played its way out. Drawn in this
-                    // sheet's own window, as the menu has to be to sit above
-                    // the player. Not under "reduce dynamic blur": the panel
-                    // is opaque then.
-                    val playerMenuUp = songActions != null && songMenuOrigin == null && menuFromPlayer
-                    LaunchedEffect(playerMenuUp, reduceDynamicBlur) {
-                        if (!playerMenuUp || reduceDynamicBlur) {
-                            delay(SNAPSHOT_RELEASE_DELAY_MS)
-                            playerBackdrop.release()
-                        }
-                    }
-                    // The player's small round buttons and any dialog or sheet opened over it are
-                    // glass over stills of the player (a still, not the live player: they sit inside
-                    // it, and sampling the layer they are drawn into would loop). Stills are taken
-                    // when a song starts and again once its artwork has settled; under "reduce
-                    // dynamic blur", or over a live Canvas, they stay plain.
-                    val playerStills = !reduceDynamicBlur && !playerLiveCanvas
-                    LaunchedEffect(playerStills, playerSong?.videoId) {
-                        if (!playerStills) return@LaunchedEffect
-                        discBackdrop.capture()
-                        delay(PLAYER_STILL_SETTLE_MS)
-                        discBackdrop.capture()
-                    }
-                    DisposableEffect(Unit) { onDispose { discBackdrop.release() } }
-                    Box(
-                        when {
-                            reduceDynamicBlur -> Modifier
-                            playerLiveCanvas -> Modifier.layerBackdrop(livePlayerBackdrop)
-                            else -> Modifier
-                                .snapshotBackdropSource(playerBackdrop)
-                                .snapshotBackdropSource(discBackdrop)
-                                .snapshotBackdropSource(playerDialogStill.backdrop)
-                        },
-                    ) {
-                        val rootDisc = com.music.violence.ui.player.LocalGlassDisc.current
-                        val discGlass: @Composable (Modifier, Shape, Color) -> Modifier = remember(discBackdrop) {
-                            { modifier, shape, fill ->
-                                modifier.snapshotGlassDisc(discBackdrop, shape as CornerBasedShape, fill)
-                            }
-                        }
-                        CompositionLocalProvider(
-                            LocalPlayerDock provides activeDock,
-                            com.music.violence.ui.player.LocalGlassDisc provides
-                                null,
-                            LocalAppStill provides playerDialogStill.takeIf { playerStills },
-                        ) {
-                            nowPlaying(playerSong)
-                        }
-                    }
-                    IosMenuPopover(
-                        item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
-                        anchor = songMenuAnchor,
-                        onDismiss = { songActions = null },
-                        backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,
-                    ) { song ->
-                        songMenuBody(song)
-                    }
-                }
-            }
-        }
-
-        // ---- Replay stories ----
-        // Mounted out here rather than inside the pane above, because a story
-        // covers the window: on a tablet the page is only the left half of the
-        // row, and a story laid out inside it would run alongside the player
-        // instead of over it.
-        replayStory?.let { start ->
-            replay.summary?.takeUnless { it.isEmpty }?.let { summary ->
-                ReplayStories(
-                    summary = summary,
-                    start = start,
-                    onClose = { replayStory = null },
-                    onShare = { card ->
-                        replaySharePage = card
-                        showReplayShare = true
+                // The player's window has a stage of its own; its glass bends the still of the
+                // player, or the live one over a moving Canvas.
+                GlassStage(
+                    backdrop = when {
+                        reduceDynamicBlur || !isGlassSupported() -> null
+                        playerLiveCanvas -> livePlayerBackdrop
+                        else -> discBackdrop
                     },
-                    paused = showReplayShare,
-                )
-            }
-        }
-
-        // ---- Share the Replay ----
-        if (showReplayShare) {
-            replay.summary?.takeUnless { it.isEmpty }?.let { summary ->
-                GlassBottomSheet(
-                    onDismissRequest = { showReplayShare = false },
-                    // Straight to full height. The sheet is a picture and two
-                    // buttons, and half-open it showed the picture with both
-                    // buttons below the fold — a sheet whose only two controls
-                    // need a drag to reach.
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = MaterialTheme.colorScheme.background,
                 ) {
-                    ReplayShareSheet(
-                        summary = summary,
-                        holder = account?.name.orEmpty(),
-                        memberSince = replay.memberSince,
-                        page = replaySharePage,
-                        onDismiss = { showReplayShare = false },
-                    )
+                    Box(
+                        Modifier
+                            // Where the app is holding the player, if it is — see
+                            // [PlayerSheetMotion.contentOffsetPx]. Placement only.
+                            .offset { IntOffset(0, playerSheetMotion.contentOffsetPx()) }
+                            // The dim behind the player, from the window's top to
+                            // its bottom whatever the player's offset, and as deep
+                            // as the player is open.
+                            .drawBehind {
+                                val open = playerDock.openFraction()
+                                // Not at all under a portrait player that is fully up:
+                                // its own background is opaque, and a full-screen
+                                // blend behind it is paid on every frame the window
+                                // draws for nothing anyone can see.
+                                if (!reducePlayerMotion && open > 0f && !(open >= 1f && playerDock.attached)) {
+                                    val top = playerSheetMotion.position().takeUnless { it.isNaN() } ?: 0f
+                                    drawRect(
+                                        color = Color.Black.copy(alpha = PLAYER_SCRIM_ALPHA * open),
+                                        topLeft = Offset(0f, -top.toInt().toFloat()),
+                                        size = Size(size.width, size.height),
+                                    )
+                                }
+                            }
+                            .guardSheetFromContentTouches(nowPlayingSheetState)
+                            // The sheet fills the window, so its height is the
+                            // whole of its travel: hidden sits that far down.
+                            .onSizeChanged {
+                                playerDock.sheetTravel = it.height.toFloat()
+                                playerSheetMotion.laidOut = true
+                            },
+                    ) {
+                        // The still the ⋯ menu below blurs under its panel — taken
+                        // by the tap that opens it (see onOpenMenu), not the player
+                        // live, which re-rendered all of it under the panel on every
+                        // frame anything in it moved (see [SnapshotBackdrop]). Let
+                        // go once the menu has played its way out. Drawn in this
+                        // sheet's own window, as the menu has to be to sit above
+                        // the player. Not under "reduce dynamic blur": the panel
+                        // is opaque then.
+                        val playerMenuUp = songActions != null && songMenuOrigin == null && menuFromPlayer
+                        LaunchedEffect(playerMenuUp, reduceDynamicBlur) {
+                            if (!playerMenuUp || reduceDynamicBlur) {
+                                delay(SNAPSHOT_RELEASE_DELAY_MS)
+                                playerBackdrop.release()
+                            }
+                        }
+                        // The player's small round buttons and any dialog or sheet opened over it are
+                        // glass over stills of the player (a still, not the live player: they sit inside
+                        // it, and sampling the layer they are drawn into would loop). Stills are taken
+                        // when a song starts and again once its artwork has settled; under "reduce
+                        // dynamic blur", or over a live Canvas, they stay plain.
+                        val playerStills = !reduceDynamicBlur && !playerLiveCanvas
+                        LaunchedEffect(playerStills, playerSong?.videoId) {
+                            if (!playerStills) return@LaunchedEffect
+                            discBackdrop.capture()
+                            delay(PLAYER_STILL_SETTLE_MS)
+                            discBackdrop.capture()
+                        }
+                        DisposableEffect(Unit) { onDispose { discBackdrop.release() } }
+                        Box(
+                            when {
+                                reduceDynamicBlur -> Modifier
+                                playerLiveCanvas -> Modifier.layerBackdrop(livePlayerBackdrop)
+                                else -> Modifier
+                                    .snapshotBackdropSource(playerBackdrop)
+                                    .snapshotBackdropSource(discBackdrop)
+                                    .snapshotBackdropSource(playerDialogStill.backdrop)
+                            },
+                        ) {
+                            val rootDisc = com.music.violence.ui.player.LocalGlassDisc.current
+                            val discGlass: @Composable (Modifier, Shape, Color) -> Modifier = remember(discBackdrop) {
+                                { modifier, shape, fill ->
+                                    modifier.snapshotGlassDisc(discBackdrop, shape as CornerBasedShape, fill)
+                                }
+                            }
+                            CompositionLocalProvider(
+                                LocalPlayerDock provides activeDock,
+                                com.music.violence.ui.player.LocalGlassDisc provides
+                                    null,
+                                LocalAppStill provides playerDialogStill.takeIf { playerStills },
+                            ) {
+                                nowPlaying(playerSong)
+                            }
+                        }
+                        IosMenuPopover(
+                            item = songActions?.takeIf { songMenuOrigin == null && menuFromPlayer },
+                            anchor = songMenuAnchor,
+                            onDismiss = { songActions = null },
+                            backdrop = if (playerLiveCanvas) livePlayerBackdrop else playerBackdrop,
+                        ) { song ->
+                            songMenuBody(song)
+                        }
+                    }
                 }
             }
         }
+
+        ReplayOverlays(replay, replayStoryState, replayShareState, replaySharePageState, account?.name.orEmpty())
 
         // ---- Track menu ----
         // In a recompose scope of its own: whether a menu is up is read in
@@ -5234,6 +5444,10 @@ private fun ViolenceApp(
             val downloadable = remote ||
                 target.browseId?.startsWith("local:playlist:sp_local_") == true
             val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
+            val pinnedArtists by AppSettings.pinnedArtists.collectAsStateWithLifecycle()
+            val artistPinId = target.browseId?.takeIf { phoneLibrary.isArtistCard(it) }
+            // An artist's own page of everything they made is no running order to play or queue.
+            val bareArtist = artistPinId != null && target.type == BrowseType.ARTIST && target.fromCard
             // Device playlists and directories have nowhere on the Library
             // page to be pinned to that would still mean anything off-device.
             val pinnableId = target.browseId?.takeIf {
@@ -5255,16 +5469,16 @@ private fun ViolenceApp(
                     browseMenuOrigin = null
                 },
                 startRenaming = browseRenameInSheet,
-                onPlayNext = act(playSongsNext),
-                onAddToQueue = act(addSongsToQueue),
-                onPlay = act { songs -> play(songs, 0) }.takeIf { target.fromCard },
+                onPlayNext = act(playSongsNext).takeUnless { bareArtist },
+                onAddToQueue = act(addSongsToQueue).takeUnless { bareArtist },
+                onPlay = act { songs -> play(songs, 0) }.takeIf { target.fromCard && !bareArtist },
                 onShuffle = act { songs ->
                     // As on a release page: shuffle goes on before the queue
                     // is built, so it is built shuffled rather than played
                     // out of order.
                     QueueShuffle.enableForNextQueue()
                     play(songs, songs.indices.random())
-                }.takeIf { target.fromCard },
+                }.takeIf { target.fromCard && !bareArtist },
                 onOpen = target.browseId
                     ?.takeIf { target.fromCard }
                     ?.let { id ->
@@ -5301,7 +5515,7 @@ private fun ViolenceApp(
                                 )
                             },
                     )
-                }.takeIf { downloadable },
+                }.takeIf { downloadable && !bareArtist },
                 // The same link a share off YouTube Music's own overflow
                 // gives — built from the browse id rather than fetched,
                 // since nothing about it depends on the tracks or the
@@ -5325,20 +5539,10 @@ private fun ViolenceApp(
                             browseActions = null
                         }
                     },
-                isPinned = pinnableId != null && pinnableId in pinnedPlaylists,
-                onTogglePin = pinnableId?.let { id ->
+                isPinned = if (artistPinId != null) artistPinId in pinnedArtists else pinnableId in pinnedPlaylists,
+                onTogglePin = (artistPinId ?: pinnableId)?.let { id ->
                     {
-                        val nowPinned = AppSettings.togglePinnedPlaylist(id)
-                        if (!nowPinned && id !in pinnedPlaylists) {
-                            Toast.makeText(
-                                context,
-                                context.getString(
-                                    R.string.pinned_playlist_limit,
-                                    AppSettings.MAX_PINNED_PLAYLISTS,
-                                ),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
+                        toggleLibraryPin(context, id, artist = artistPinId != null)
                         browseActions = null
                     }
                 },
@@ -5454,6 +5658,16 @@ private fun ViolenceApp(
                     browseRenameInSheet = false
                 }
             }
+            val bestPartPreview by com.music.violence.playback.BestPartPreviewer.state.collectAsStateWithLifecycle()
+            com.music.violence.ui.components.BestPartPreviewPopup(
+                state = bestPartPreview,
+                hazeState = hazeState,
+                onPlayFull = { song ->
+                    com.music.violence.playback.BestPartPreviewer.stop()
+                    scope.launch { controller?.playSongs(listOf(song), 0) }
+                },
+                onDismiss = com.music.violence.playback.BestPartPreviewer::stop,
+            )
         }
 
         // ---- Welcome (once; under the sign-in WebView it can open) ----
@@ -5573,7 +5787,18 @@ private fun ViolenceApp(
         val incoming by IncomingLinkHub.pending.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) {
             IncomingLinkHub.notices.collect { notice ->
-                Toast.makeText(context, context.getString(noticeRes(notice)), Toast.LENGTH_SHORT).show()
+                val tap = notice == LinkNotice.NFC_NOT_SHARING || notice == LinkNotice.NFC_INTERRUPTED || notice == LinkNotice.UNREADABLE
+                if (tap && AppSettings.enhancedLiquidGlass.value && GlassToaster.onScreen) {
+                    // A tap that did not take, on the toast the next good one replaces.
+                    GlassToaster.show(
+                        title = context.getString(R.string.receive_nfc_header),
+                        message = context.getString(noticeRes(notice)),
+                        type = GlassToastType.Error,
+                        key = NFC_RECEIVE_TOAST,
+                    )
+                } else {
+                    AppToast.show(context, context.getString(noticeRes(notice)), Toast.LENGTH_SHORT, GlassToastType.Error)
+                }
             }
         }
         if (onboardingComplete) {
@@ -5600,7 +5825,7 @@ private fun ViolenceApp(
                         onAddToQueue = {
                             found?.let { song ->
                                 addToQueue(song)
-                                Toast.makeText(context, context.getString(R.string.incoming_added_queue), Toast.LENGTH_SHORT).show()
+                                AppToast.show(context, context.getString(R.string.incoming_added_queue), Toast.LENGTH_SHORT, type = GlassToastType.Success)
                                 IncomingLinkHub.handled()
                             }
                         },
@@ -5617,7 +5842,7 @@ private fun ViolenceApp(
                                 found?.let { song ->
                                     if (!refusedByHost()) {
                                         ListenTogether.queueAdd(listOf(song.toPartyTrack(0L)))
-                                        Toast.makeText(context, context.getString(R.string.incoming_added_jam), Toast.LENGTH_SHORT).show()
+                                        AppToast.show(context, context.getString(R.string.incoming_added_jam), Toast.LENGTH_SHORT, type = GlassToastType.Success)
                                         IncomingLinkHub.handled()
                                     }
                                 }
@@ -5651,10 +5876,10 @@ private fun ViolenceApp(
                                     }
                                     saving = false
                                     if (songs.isEmpty()) {
-                                        Toast.makeText(context, context.getString(R.string.incoming_playlist_failed), Toast.LENGTH_SHORT).show()
+                                        AppToast.show(context, context.getString(R.string.incoming_playlist_failed), Toast.LENGTH_SHORT, type = GlassToastType.Error)
                                     } else if (!refusedByHost()) {
                                         ListenTogether.queueAdd(songs.map { it.toPartyTrack(0L) })
-                                        Toast.makeText(context, context.getString(R.string.incoming_added_jam), Toast.LENGTH_SHORT).show()
+                                        AppToast.show(context, context.getString(R.string.incoming_added_jam), Toast.LENGTH_SHORT, type = GlassToastType.Success)
                                         IncomingLinkHub.handled()
                                     }
                                 }
@@ -5674,10 +5899,10 @@ private fun ViolenceApp(
                                 val songs = link.ref.videoIds.mapNotNull { SharedSongResolver.resolve(SongRef(SongSource.YOUTUBE, it)) }
                                 saving = false
                                 if (songs.isEmpty()) {
-                                    Toast.makeText(context, context.getString(R.string.incoming_playlist_failed), Toast.LENGTH_SHORT).show()
+                                    AppToast.show(context, context.getString(R.string.incoming_playlist_failed), Toast.LENGTH_SHORT, type = GlassToastType.Error)
                                 } else {
                                     val saved = com.music.violence.data.spotify.LocalPlaylistStore.savePlaylist(link.ref.title, songs)
-                                    Toast.makeText(context, context.getString(R.string.incoming_playlist_saved), Toast.LENGTH_SHORT).show()
+                                    AppToast.show(context, context.getString(R.string.incoming_playlist_saved), Toast.LENGTH_SHORT, type = GlassToastType.Success)
                                     viewModel.openDetail(saved.browseId, saved.title, type = BrowseType.PLAYLIST)
                                     IncomingLinkHub.handled()
                                 }
@@ -5714,11 +5939,12 @@ private fun ViolenceApp(
                                     onSuccess = { candidate ->
                                         val existing = SourceRegistry.duplicateOf(candidate.baseUrl)
                                         if (existing != null) {
-                                            Toast.makeText(
+                                            AppToast.show(
                                                 context,
                                                 "Already added as ${existing.displayName}",
                                                 Toast.LENGTH_SHORT,
-                                            ).show()
+                                                type = GlassToastType.Success,
+                                            )
                                         } else {
                                             val labeled = if (!link.ref.name.isNullOrBlank() && candidate.label.isBlank()) {
                                                 candidate.copy(label = link.ref.name!!)
@@ -5726,20 +5952,22 @@ private fun ViolenceApp(
                                                 candidate
                                             }
                                             SourceRegistry.add(labeled)
-                                            Toast.makeText(
+                                            AppToast.show(
                                                 context,
                                                 "Added ${labeled.displayName}",
                                                 Toast.LENGTH_SHORT,
-                                            ).show()
+                                                type = GlassToastType.Success,
+                                            )
                                         }
                                         IncomingLinkHub.handled()
                                     },
                                     onFailure = { err ->
-                                        Toast.makeText(
+                                        AppToast.show(
                                             context,
                                             err.message ?: "Could not add addon",
                                             Toast.LENGTH_LONG,
-                                        ).show()
+                                            type = GlassToastType.Error,
+                                        )
                                         IncomingLinkHub.dismiss()
                                     },
                                 )
@@ -5782,7 +6010,11 @@ private fun ViolenceApp(
                     onDismiss = { showUpdateDialog = false },
                     onDownload = {
                         if (update.apkUrl != null) {
-                            scope.launch { AppUpdateChecker.downloadApk(context) }
+                            scope.launch {
+                                AppUpdateChecker.downloadApk(context)
+                                val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
+                                ready?.let { AppUpdateChecker.installApk(context, it.file) }
+                            }
                         } else {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
                             showUpdateDialog = false
@@ -6677,5 +6909,65 @@ private object PlayerSheetShape : Shape {
 
 private const val TAB_HOME = 0
 private const val TAB_EXPLORE = 1
-private const val TAB_LIBRARY = 2
-private const val TAB_SEARCH = 3
+private const val TAB_RADIO = 2
+private const val TAB_LIBRARY = 3
+private const val TAB_SEARCH = 4
+
+/** The places the Search field can look, as the droplets it buds. In [SearchSource]'s order. */
+@Composable
+private fun searchLayers(): List<GlassSearchLayer> = listOf(
+    GlassSearchLayer(stringResource(R.string.search_source_youtube)) {
+        Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+    },
+    GlassSearchLayer(stringResource(R.string.library)) {
+        Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(20.dp))
+    },
+    GlassSearchLayer(stringResource(R.string.search_source_addons)) {
+        Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(20.dp))
+    },
+)
+
+/** The Library's sort button as the kit's Menu. */
+@Composable
+private fun LibrarySortGlassMenu(selected: LibrarySort) {
+    val title = stringResource(R.string.sort_library)
+    GlassMenu(
+        entries = LibrarySort.entries.map { option ->
+            GlassMenuEntry(option.localizedLabel(), { AppSettings.setLibrarySort(option) }, checked = option == selected)
+        },
+        title = title,
+        trigger = { open ->
+            IconButton(onClick = open) {
+                Icon(Icons.Rounded.Sort, contentDescription = title, tint = MaterialTheme.colorScheme.onSurface)
+            }
+        },
+    )
+}
+
+/** While Enhanced Liquid Glass is on, the party server's ping unfolds into what it stands for. */
+@Composable
+private fun PartyServerPopover(state: ServerConnectionState, content: @Composable () -> Unit) {
+    if (!enhancedGlass()) {
+        content()
+        return
+    }
+    val title = stringResource(R.string.eg_server_title)
+    GlassPopover(
+        title = title,
+        trigger = { open -> Box(Modifier.clip(CircleShape).clickable(onClick = open).padding(vertical = 10.dp)) { content() } },
+    ) {
+        Text(
+            text = stringResource(
+                when (state) {
+                    is ServerConnectionState.CustomFallback -> R.string.eg_server_fallback
+                    is ServerConnectionState.CustomOnline -> R.string.eg_server_custom
+                    is ServerConnectionState.DefaultOnline -> R.string.eg_server_default
+                    ServerConnectionState.Offline -> R.string.eg_server_offline
+                    else -> R.string.eg_server_checking
+                },
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp).widthIn(max = 260.dp),
+        )
+    }
+}

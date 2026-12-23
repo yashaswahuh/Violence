@@ -15,6 +15,7 @@ import com.music.violence.data.AppUpdateChecker
 import com.music.violence.data.LocalMediaRepository
 import com.music.violence.data.LikeState
 import com.music.violence.data.YtMusicRepository
+import com.music.violence.data.RadioStations
 import com.music.violence.data.TopPicks
 import com.music.violence.data.AppleArtistPhotos
 import com.music.violence.data.model.ArtistRef
@@ -56,6 +57,7 @@ import com.music.violence.data.model.LibraryState
 import com.music.violence.data.model.LikeStatus
 import com.music.violence.data.model.MoodGenre
 import com.music.violence.data.model.MoodGenreSection
+import com.music.violence.data.model.RadioPage
 import com.music.violence.data.model.PlaylistPrivacy
 import com.music.violence.data.model.SearchFilter
 import com.music.violence.data.model.SearchResult
@@ -1589,7 +1591,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * as one flag: a pull on Library while Home is still refreshing in the
      * background shouldn't leave the wrong tab showing a loader.
      */
-    enum class Feed { HOME, EXPLORE, LIBRARY }
+    enum class Feed { HOME, EXPLORE, RADIO, LIBRARY }
 
     private val _refreshing = MutableStateFlow(emptySet<Feed>())
     val refreshing: StateFlow<Set<Feed>> = _refreshing.asStateFlow()
@@ -1609,6 +1611,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when (feed) {
                 Feed.HOME -> refreshHome(identity)
                 Feed.EXPLORE -> fetchExplore()
+                // The genre stations are Explore's categories.
+                Feed.RADIO -> {
+                    exploreRequested = true
+                    fetchExplore()
+                    fetchRadio()
+                }
                 Feed.LIBRARY -> fetchLibrary(identity)
             }
             _refreshing.value = _refreshing.value - feed
@@ -1626,6 +1634,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Call when the Explore tab becomes visible; loads it the first time. */
     fun onExploreShown() {
         if (!exploreRequested) loadExplore()
+    }
+
+    private val _radio = MutableStateFlow<UiState<RadioPage>>(UiState.Loading)
+    val radio: StateFlow<UiState<RadioPage>> = _radio.asStateFlow()
+
+    private var radioRequested = false
+
+    /** Whose stations [_radio] holds or is fetching; null when nobody's yet. */
+    private var radioOwner: String? = null
+    private var radioJob: Job? = null
+
+    /**
+     * Call when the Radio tab becomes visible. Loads it the first time, and
+     * again once the account, or the channel on it, is no longer the one the
+     * stations on screen were built for.
+     */
+    fun onRadioShown() {
+        radioRequested = true
+        onExploreShown()
+        if (radioOwner != radioListener()) loadRadio()
+    }
+
+    fun loadRadio() {
+        _radio.value = UiState.Loading
+        radioJob?.cancel()
+        radioJob = viewModelScope.launch { fetchRadio() }
+    }
+
+    private fun radioListener(): String =
+        "${_signedIn.value}:${listenerKey()}:${_selectedChannelKey.value}"
+
+    /** After an account change: the tab may be the page on screen, with nothing to show it again. */
+    private fun reloadRadioIfSeen() {
+        if (radioRequested) loadRadio()
+    }
+
+    /** Drops the stations, which are one listener's own. */
+    private fun forgetRadio() {
+        radioJob?.cancel()
+        radioOwner = null
+        _radio.value = UiState.Loading
+    }
+
+    private suspend fun fetchRadio() {
+        val owner = radioListener()
+        radioOwner = owner
+        val state = RadioStations.build(localTaste()).fold(
+            onSuccess = { UiState.Success(it) },
+            onFailure = { UiState.Error(it.friendly()) },
+        )
+        if (owner != radioListener()) return
+        // A failed pull keeps the stations already on screen.
+        if (state is UiState.Success || _radio.value !is UiState.Success) _radio.value = state
+        // Nothing was fetched, so the next visit tries again.
+        if (state !is UiState.Success) radioOwner = null
     }
 
     private suspend fun fetchExplore() {
@@ -3043,6 +3106,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 nonEmpty(LocalMediaRepository.getLocalMusic(context)) { text(R.string.no_local_audio_found) }
             }
+            com.music.violence.data.stats.SmartPlaylists.isSmartPlaylist(browseId) ->
+                nonEmpty(com.music.violence.data.stats.SmartPlaylists.songsFor(browseId)) { "Play a few songs first to build this mix" }
             else -> null
         }
     }
@@ -3541,6 +3606,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearListenerState(restoreCached: Boolean = false) {
+        forgetRadio()
         _account.value = null
         likedSyncJob?.cancel()
         LikeState.clear()
@@ -3576,6 +3642,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             loadLibrary()
             loadAccount()
             loadPlaylists()
+            reloadRadioIfSeen()
         }
     }
 
@@ -3595,6 +3662,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // for refusing the session deserve a fresh hearing without it.
         StreamResolver.onSessionChanged()
         _signedIn.value = false
+        forgetRadio()
         _account.value = null
         Innertube.selectChannel(null, null)
         _channels.value = emptyList()
@@ -3613,6 +3681,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ownershipInFlight.clear()
         _songMenu.value = null
         loadHome()
+        reloadRadioIfSeen()
     }
 
     private fun Throwable.friendly(): String = when {

@@ -47,6 +47,31 @@ object Friends {
 
     fun remove(list: List<FriendCard>, id: String): List<FriendCard> = list.filterNot { it.id == id }
 
+    /**
+     * Brings the local list up to date with the friends a server says there are now. [online] are
+     * added or have their name, avatar and colour refreshed (a nickname stays); somebody who was in
+     * [previouslyOnline] and no longer is has ended the friendship, and leaves the list. Cards that
+     * were never online are left alone.
+     */
+    fun mirror(
+        list: List<FriendCard>,
+        online: List<ProfileCard>,
+        previouslyOnline: Set<String>,
+        selfId: String?,
+        now: Long,
+    ): List<FriendCard> {
+        val current = online.mapTo(HashSet()) { it.id }
+        var result = list.filterNot { it.id in previouslyOnline && it.id !in current }
+        for (card in online) {
+            result = when (val added = add(result, card, selfId, now)) {
+                is AddResult.Added -> added.list
+                is AddResult.Updated -> added.list
+                AddResult.IsYou, AddResult.ListFull -> result
+            }
+        }
+        return result
+    }
+
     /** Alphabetical by the name the user sees (nickname first), ignoring case. */
     fun sorted(list: List<FriendCard>): List<FriendCard> =
         list.sortedBy { it.shownName.lowercase() }

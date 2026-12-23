@@ -277,4 +277,14 @@
     <string name="mix_view_one_bar">1 Bar</string>
     <string name="mix_view_seconds">%1$d sec</string>
     <string name="mix_view_bpm">%1$d bpm</string>
+    <string name="radio">Radio</string>
+    <string name="radio_mixes">Mixes for you</string>
+    <string name="radio_artist_stations">Artist stations</string>
+    <string name="radio_artist_label">%1$s Radio</string>
+    <string name="radio_song_stations">From your recent plays</string>
+    <string name="radio_genre_stations">Genre stations</string>
+    <string name="radio_sign_in">Sign in to YouTube Music for stations made from your listening</string>
+    <string name="pin">Pin</string>
+    <string name="unpin">Unpin</string>
+    <string name="library_no_playlists">No playlists yet. Tap + at the top to make or import one.</string>
 </resources>

@@ -198,4 +198,14 @@
     <string name="search_library_empty">Recherche les titres de votre dossier Musique locale.</string>
     <string name="search_library_hint">Titres, artistes et albums</string>
     <string name="search_library_no_results">Rien dans Musique locale ne correspond à « %1$s ».</string>
+    <string name="radio">Radio</string>
+    <string name="radio_mixes">Mix pour vous</string>
+    <string name="radio_artist_stations">Stations par artiste</string>
+    <string name="radio_artist_label">Radio %1$s</string>
+    <string name="radio_song_stations">Vos dernières écoutes</string>
+    <string name="radio_genre_stations">Stations par genre</string>
+    <string name="radio_sign_in">Connectez-vous à YouTube Music pour des stations basées sur vos écoutes</string>
+    <string name="pin">Épingler</string>
+    <string name="unpin">Désépingler</string>
+    <string name="library_no_playlists">Pas encore de playlist. Touchez + en haut pour en créer ou en importer une.</string>
 </resources>

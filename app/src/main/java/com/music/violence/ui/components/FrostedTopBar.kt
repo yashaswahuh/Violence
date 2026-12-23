@@ -1,5 +1,6 @@
 package com.music.violence.ui.components
 
+import com.music.violence.ui.eglass.enhancedGlass
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -38,7 +39,7 @@ import com.music.violence.ui.violencestyle.violenceGlassTint
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.music.violence.ui.eglass.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -449,6 +450,11 @@ private fun AccessoryPill(
     hazeState: HazeState?,
     content: @Composable () -> Unit,
 ) {
+    // Enhanced Liquid Glass: the field is its own pane of glass, droplets and all.
+    if (enhancedGlass()) {
+        Box(Modifier.fillMaxWidth().height(TOP_CONTROL_SIZE)) { content() }
+        return
+    }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val glass = floating && LocalLiquidGlassEnabled.current && isGlassSupported() && !reduceDynamicBlur
     val shape = remember { SquirclePillShape() }

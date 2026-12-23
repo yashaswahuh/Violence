@@ -186,7 +186,7 @@ fun NowPlayingScreen(
         // One grid unit: the screen is 384 of them across.
         val u = maxWidth / 384f
 
-        ArtBackdrop(blur = artworkBlur, colors = np.colors)
+        ArtBackdrop(blur = artworkBlur, colors = np.colors, playing = np.playing)
 
         key(np.mediaId) {
             Text(

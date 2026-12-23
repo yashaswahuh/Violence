@@ -4,7 +4,7 @@
   a missing translation falls back to English at runtime. (LocaleStringsTest reads values/strings.xml only.)
 -->
 <resources>
-    <string name="vs_title">Violence Style (experimental)</string>
+    <string name="vs_title">Floating Glows</string>
     <string name="vs_description">An experimental skin: new fonts, a glowing background and tinted glass. With this off the app looks exactly as it does today. While it is on, it follows your theme: a dark look in dark mode and a light look in light mode.</string>
     <string name="vs_background">Background</string>
     <string name="vs_bg_aurora">Aurora</string>
@@ -46,7 +46,13 @@
     <string name="vs_detail_glow">Glow on album and artist pages</string>
     <string name="vs_account_liquid_glass">Liquid Glass account menu</string>
     <string name="unslop_title">Unslop (experimental)</string>
-    <string name="unslop_subtitle">A light polish over Violence Style: tidier copy (no exclamation marks, no stray full stops), lighter type weights, figures that line up, and spacing on a 4 dp grid. The glow, the glass and the headings stay exactly as they are. Needs Violence Style on.</string>
+    <string name="unslop_subtitle">A light polish over Floating Glows: tidier copy (no exclamation marks, no stray full stops), lighter type weights, figures that line up, and spacing on a 4 dp grid. The glow, the glass and the headings stay exactly as they are. Needs Floating Glows on.</string>
+    <string name="pixelfall_title">Pixelfall</string>
+    <string name="pixelfall_subtitle">Curved glow, falling colour streaks and stippled pixel grain driven by the song\'s colours</string>
+    <string name="pixelfall_framed_artwork">Framed artwork in player</string>
+    <string name="pixelfall_framed_artwork_subtitle">Show a rounded floating cover card framed by Pixelfall instead of full-bleed artwork</string>
+    <string name="pixelfall_true_colors">True song-art colours</string>
+    <string name="pixelfall_true_colors_subtitle">Build all five gradient stops directly from each cover\'s extracted swatches instead of preset-leaning harmonies</string>
     <string name="vs_automix_cover">Automix cover animation</string>
     <string name="vs_automix_cover_subtitle">When Automix blends one song into the next, the cover art glides from the old song to the new one in time with the mix. Experimental.</string>
     <string name="vs_lyrics_quote">Quote design for lyrics and Replay cards (Test 1.0)</string>
@@ -54,11 +60,11 @@
     <string name="lyrics_card_use_quote">Quote design</string>
     <string name="lyrics_card_use_classic">Classic design</string>
     <string name="vs_glass_recommended_title">Liquid Glass recommended</string>
-    <string name="vs_glass_recommended_message">Violence Style looks its best with Liquid Glass on. Turn it on now?</string>
+    <string name="vs_glass_recommended_message">Floating Glows looks its best with Liquid Glass on. Turn it on now?</string>
     <string name="vs_glass_recommended_turn_on">Turn on Liquid Glass</string>
     <string name="vs_glass_recommended_not_now">Not now</string>
     <string name="vs_full_cover">Full-screen cover on albums and playlists</string>
-    <string name="vs_full_cover_subtitle">Album and playlist pages open with the cover art filling the top of the page, like the player. Experimental.</string>
+    <string name="vs_full_cover_subtitle">Album and playlist pages open with the cover art filling the top of the page, and the whole picture shown, never cropped.</string>
     <string name="vs_account_liquid_glass_subtitle">Draws the account menu as Liquid Glass, like the navigation bar. Needs Liquid Glass on and Android 12 or later; otherwise it stays frosted.</string>
     <string name="vs_detail_glow_subtitle">Adds a soft accent glow at the top of album, artist and playlist pages.</string>
     <string name="vs_mode_full">Mode: Full</string>
@@ -73,6 +79,6 @@
     <string name="vs_preview_heading_caps">TOP PICKS</string>
     <string name="vs_preview_heading_italic">for You</string>
     <string name="vs_preview_button">Play</string>
-    <string name="vs_safe_mode_notice">Violence Style was turned off because the app failed to start twice. You can turn it on again in Settings.</string>
-    <string name="vs_safe_mode_note">Violence Style was turned off automatically because the app failed to start twice in a row. You can turn it on again here.</string>
+    <string name="vs_safe_mode_notice">Floating Glows was turned off because the app failed to start twice. You can turn it on again in Settings.</string>
+    <string name="vs_safe_mode_note">Floating Glows was turned off automatically because the app failed to start twice in a row. You can turn it on again here.</string>
 </resources>

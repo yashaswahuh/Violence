@@ -64,8 +64,9 @@ internal fun DesktopAccountButton(
 ) {
     Box(
         // Rests at the toolbar buttons' hover wash and brightens a step when pointed at.
-        Modifier.size(36.dp).clip(CircleShape)
-            .desktopHoverWash(restAlpha = 0.12f, hoverAlpha = 0.2f)
+        Modifier.size(34.dp)
+            .desktopBarGlass(CircleShape, interactive = true)
+            .desktopHoverWash(restAlpha = 0f, hoverAlpha = 0.14f)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -130,16 +131,13 @@ internal fun DesktopAccountSelector(
                     onClick = onDismiss,
                 ),
         )
-        val shape = RoundedCornerShape(20.dp)
+        val shape = RoundedCornerShape(22.dp)
         Column(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 64.dp, end = 24.dp)
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
-                .clip(shape)
-                // The same frosted pane the floating bars are made of, sampling the page underneath
-                // rather than sitting on a flat fill.
                 .desktopBarGlass(shape),
         ) {
             Row(

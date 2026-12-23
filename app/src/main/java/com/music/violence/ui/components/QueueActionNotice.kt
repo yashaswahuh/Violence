@@ -15,7 +15,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import com.music.violence.ui.eglass.GlassToastType
+import com.music.violence.ui.eglass.GlassToaster
+import com.music.violence.ui.eglass.enhancedGlass
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -37,6 +41,14 @@ fun QueueActionNoticeHost(
     notice: QueueActionNotice?,
     modifier: Modifier = Modifier,
 ) {
+    if (enhancedGlass()) {
+        LaunchedEffect(notice?.id) {
+            notice?.let {
+                GlassToaster.show(it.message, type = GlassToastType.Success, key = "queue-action")
+            }
+        }
+        return
+    }
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     AnimatedContent(

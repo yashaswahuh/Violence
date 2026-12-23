@@ -1,5 +1,6 @@
 package com.music.violence.desktop
 
+import com.music.violence.playback.audio.NativeAudioDsp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -121,6 +122,18 @@ internal class DesktopAudioSpeed(
      * between equally good periods.
      */
     private fun bestOffset(from: Int): Int {
+        if (NativeAudioDsp.available) {
+            return NativeAudioDsp.wsolaBestOffset(
+                tail,
+                pending,
+                pendingFrames,
+                channels,
+                hop,
+                search,
+                from,
+                lastOffset,
+            )
+        }
         var bestOffset = lastOffset.coerceIn(-search, search)
         var best = score(from + bestOffset)
         var offset = -search

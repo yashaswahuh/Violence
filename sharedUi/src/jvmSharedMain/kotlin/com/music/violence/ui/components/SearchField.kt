@@ -63,6 +63,11 @@ fun SearchField(
     placeholder: String = stringResource(Res.string.search_hint),
     modifier: Modifier = Modifier,
 ) {
+    // A field on a surface its host drew stays as it is: the host dresses the pair.
+    LocalSharedWidgetSkin.current?.takeIf { !LocalSearchFieldOnSurface.current }?.let { skin ->
+        skin.SearchField(query, onQueryChange, onSubmit, placeholder, focusRequester, modifier)
+        return
+    }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     // Both ways of saying "search this" do the same two things, so they're

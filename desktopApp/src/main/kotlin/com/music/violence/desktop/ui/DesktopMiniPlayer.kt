@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -73,11 +74,36 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
+import com.music.violence.data.model.durationMillis
 import com.music.violence.desktop.DesktopAppearanceSettings
 import com.music.violence.desktop.DesktopArtwork
+import com.music.violence.desktop.DesktopLyricsClient
 import com.music.violence.desktop.DesktopMiniPlayerManager
 import com.music.violence.desktop.DesktopPlatform
+import com.music.violence.desktop.DesktopPlayerSettings
+import com.music.violence.desktop.desktopColorScheme
+import com.music.violence.desktop.desktopTypography
+import com.music.violence.desktop.rememberDesktopResolvedStyle
+import com.music.violence.ui.components.backdrop.Backdrop
+import com.music.violence.ui.components.backdrop.backdrops.layerBackdrop
+import com.music.violence.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.violence.ui.icons.ViolenceIcons
+import com.music.violence.ui.violencestyle.AccentTokens
+import com.music.violence.ui.violencestyle.LocalDesktopBackgroundBackdrop
+import com.music.violence.ui.violencestyle.LocalDesktopChromaticAberration
+import com.music.violence.ui.violencestyle.LocalDesktopLiquidGlassEnabled
+import com.music.violence.ui.violencestyle.LocalDesktopReduceDynamicBlur
+import com.music.violence.ui.violencestyle.LocalPixelfallFrameSink
+import com.music.violence.ui.violencestyle.LocalViolenceAccent
+import com.music.violence.ui.violencestyle.LocalViolencePixelfall
+import com.music.violence.ui.violencestyle.LocalViolenceStyle
+import com.music.violence.ui.violencestyle.PixelfallLayout
+import com.music.violence.ui.violencestyle.PixelfallSurface
+import com.music.violence.ui.violencestyle.desktopLightweightGlass
+import com.music.violence.ui.violencestyle.desktopLiquidPanel
+import com.music.violence.ui.violencestyle.desktopLiquidPill
+import com.music.violence.ui.violencestyle.isDesktopLiquidGlassActive
+import com.music.violence.ui.violencestyle.violenceCapsuleGlowFor
 import org.jetbrains.compose.resources.painterResource
 import violence.desktopapp.generated.resources.Res
 import violence.desktopapp.generated.resources.logo
@@ -88,7 +114,7 @@ import java.awt.event.ComponentEvent
 
 private val DefaultViolenceCrimson = Color(0xFFE22D4B)
 private val DefaultViolenceBright = Color(0xFFFF3B5C)
-private val MiniSecondary = Color(0xFF9E9EA8)
+private val MiniSecondary = Color.White.copy(alpha = 0.78f)
 
 /**
  * Undecorated, always-on-top floating PiP Mini-Player Window.
@@ -100,11 +126,11 @@ fun DesktopMiniPlayerWindow(
     onClose: () -> Unit,
 ) {
     val isLyricsExpanded by DesktopMiniPlayerManager.isLyricsExpanded.collectAsState()
-    val targetWidth = 380.dp
-    val targetHeight = if (isLyricsExpanded) 400.dp else 78.dp
+    val targetWidth = 384.dp
+    val targetHeight = if (isLyricsExpanded) 410.dp else 84.dp
 
     val initialPos = remember {
-        DesktopMiniPlayerManager.getInitialPosition(width = 380, height = 78)
+        DesktopMiniPlayerManager.getInitialPosition(width = 384, height = 84)
     }
     val state = rememberWindowState(
         width = targetWidth,
@@ -129,8 +155,8 @@ fun DesktopMiniPlayerWindow(
         LaunchedEffect(isLyricsExpanded) {
             state.size = DpSize(targetWidth, targetHeight)
             val loc = composeWindow.location
-            val w = 380
-            val h = if (isLyricsExpanded) 400 else 78
+            val w = 384
+            val h = if (isLyricsExpanded) 410 else 84
             val clamped = DesktopMiniPlayerManager.clampToScreen(loc.x, loc.y, w, h)
             if (clamped.x != loc.x || clamped.y != loc.y) {
                 composeWindow.setLocation(clamped.x, clamped.y)
@@ -143,8 +169,8 @@ fun DesktopMiniPlayerWindow(
             val componentListener = object : ComponentAdapter() {
                 override fun componentMoved(e: ComponentEvent) {
                     val loc = composeWindow.location
-                    val w = composeWindow.width.takeIf { it > 0 } ?: 380
-                    val h = composeWindow.height.takeIf { it > 0 } ?: (if (isLyricsExpanded) 400 else 78)
+                    val w = composeWindow.width.takeIf { it > 0 } ?: 384
+                    val h = composeWindow.height.takeIf { it > 0 } ?: (if (isLyricsExpanded) 410 else 84)
                     val clamped = DesktopMiniPlayerManager.clampToScreen(loc.x, loc.y, w, h)
                     if (clamped.x != loc.x || clamped.y != loc.y) {
                         composeWindow.setLocation(clamped.x, clamped.y)
@@ -153,8 +179,8 @@ fun DesktopMiniPlayerWindow(
 
                 override fun componentResized(e: ComponentEvent) {
                     val loc = composeWindow.location
-                    val w = composeWindow.width.takeIf { it > 0 } ?: 380
-                    val h = composeWindow.height.takeIf { it > 0 } ?: (if (isLyricsExpanded) 400 else 78)
+                    val w = composeWindow.width.takeIf { it > 0 } ?: 384
+                    val h = composeWindow.height.takeIf { it > 0 } ?: (if (isLyricsExpanded) 410 else 84)
                     val clamped = DesktopMiniPlayerManager.clampToScreen(loc.x, loc.y, w, h)
                     if (clamped.x != loc.x || clamped.y != loc.y) {
                         composeWindow.setLocation(clamped.x, clamped.y)
@@ -167,8 +193,8 @@ fun DesktopMiniPlayerWindow(
             val initialClamped = DesktopMiniPlayerManager.clampToScreen(
                 composeWindow.location.x,
                 composeWindow.location.y,
-                composeWindow.width.takeIf { it > 0 } ?: 380,
-                composeWindow.height.takeIf { it > 0 } ?: 78,
+                composeWindow.width.takeIf { it > 0 } ?: 384,
+                composeWindow.height.takeIf { it > 0 } ?: 84,
             )
             composeWindow.setLocation(initialClamped.x, initialClamped.y)
 
@@ -177,46 +203,99 @@ fun DesktopMiniPlayerWindow(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyUp) {
-                        val isCommand = if (DesktopPlatform.isMac) event.isMetaPressed else event.isCtrlPressed
-                        when {
-                            (isCommand && event.key == Key.M) || event.key == Key.Escape -> {
-                                DesktopMiniPlayerManager.exitMiniMode()
-                                return@onPreviewKeyEvent true
-                            }
-                            event.key == Key.Spacebar || event.key == Key.MediaPlayPause -> {
-                                DesktopMiniPlayerManager.onPlayPause()
-                                return@onPreviewKeyEvent true
-                            }
-                            event.key == Key.MediaNext -> {
-                                DesktopMiniPlayerManager.onNext()
-                                return@onPreviewKeyEvent true
-                            }
-                            event.key == Key.MediaPrevious -> {
-                                DesktopMiniPlayerManager.onPrevious()
-                                return@onPreviewKeyEvent true
-                            }
-                        }
-                    }
-                    false
-                },
-        ) {
-            // Sibling drag handle underneath: non-interactive areas drag the window with zero feedback loop
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .miniPlayerDrag(composeWindow),
-            )
+        val liquidGlassOn by DesktopAppearanceSettings.liquidGlass.collectAsState()
+        val liquidGlassDispersion by DesktopAppearanceSettings.liquidGlassDispersion.collectAsState()
+        val reduceDynamicBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
+        val styleState by DesktopAppearanceSettings.styleState.collectAsState()
+        val pixelfallTrueColors by DesktopAppearanceSettings.pixelfallTrueColors.collectAsState()
+        val currentSong by DesktopMiniPlayerManager.currentSong.collectAsState()
+        val isPlaying by DesktopMiniPlayerManager.isPlaying.collectAsState()
+        val durationMs by DesktopMiniPlayerManager.durationMs.collectAsState()
+        val syncedLyrics by DesktopPlayerSettings.syncedLyrics.collectAsState()
+        val effectiveDurationMs = if (durationMs > 0L) durationMs else currentSong?.durationMillis() ?: 0L
+        LaunchedEffect(currentSong?.videoId, effectiveDurationMs > 0L, syncedLyrics) {
+            val target = currentSong ?: return@LaunchedEffect
+            if (!syncedLyrics) {
+                DesktopMiniPlayerManager.setLyrics(emptyList(), DesktopMiniPlayerManager.positionMs.value, target.videoId)
+                return@LaunchedEffect
+            }
+            if (effectiveDurationMs <= 0L) return@LaunchedEffect
+            if (DesktopMiniPlayerManager.lyricSongId == target.videoId && DesktopMiniPlayerManager.lyricLines.value.isNotEmpty()) {
+                return@LaunchedEffect
+            }
+            DesktopLyricsClient.lookup(target, effectiveDurationMs).onSuccess { fetched ->
+                if (DesktopMiniPlayerManager.currentSong.value?.videoId == target.videoId) {
+                    DesktopMiniPlayerManager.setLyrics(fetched.lines, DesktopMiniPlayerManager.positionMs.value, target.videoId)
+                }
+            }
+        }
+        val initialTokens = remember { DesktopMiniPlayerManager.styleTokens.value }
+        val initialPixelfall = remember { DesktopMiniPlayerManager.pixelfallState.value }
+        val resolvedStyle = rememberDesktopResolvedStyle(
+            song = currentSong,
+            isPlaying = isPlaying,
+            styleState = styleState,
+            pixelfallTrueColors = pixelfallTrueColors,
+            initialAccentArgb = initialTokens?.accent,
+            initialPixelfallPalette = initialPixelfall?.palette,
+        )
+        val activeTokens = resolvedStyle.tokens
+        val activePixelfall = resolvedStyle.pixelfall
 
-            // Interactive Mini-Player UI
-            DesktopMiniPlayerCard(
-                onExpand = { DesktopMiniPlayerManager.exitMiniMode() },
-                onClose = onClose,
-            )
+        MaterialTheme(
+            colorScheme = desktopColorScheme(styleState, activeTokens),
+            typography = desktopTypography(styleState.enabled, styleState.headingFont),
+        ) {
+            CompositionLocalProvider(
+                LocalDesktopLiquidGlassEnabled provides liquidGlassOn,
+                LocalDesktopChromaticAberration provides liquidGlassDispersion,
+                LocalDesktopReduceDynamicBlur provides reduceDynamicBlur,
+                LocalViolenceStyle provides styleState,
+                LocalViolenceAccent provides activeTokens,
+                LocalViolencePixelfall provides activePixelfall,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyUp) {
+                                val isCommand = if (DesktopPlatform.isMac) event.isMetaPressed else event.isCtrlPressed
+                                when {
+                                    (isCommand && event.key == Key.M) || event.key == Key.Escape -> {
+                                        DesktopMiniPlayerManager.exitMiniMode()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    event.key == Key.Spacebar || event.key == Key.MediaPlayPause -> {
+                                        DesktopMiniPlayerManager.onPlayPause()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    event.key == Key.MediaNext -> {
+                                        DesktopMiniPlayerManager.onNext()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    event.key == Key.MediaPrevious -> {
+                                        DesktopMiniPlayerManager.onPrevious()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                }
+                            }
+                            false
+                        },
+                ) {
+                    // Sibling drag handle underneath: non-interactive areas drag the window with zero feedback loop
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .miniPlayerDrag(composeWindow),
+                    )
+
+                    // Interactive Mini-Player UI
+                    DesktopMiniPlayerCard(
+                        onExpand = { DesktopMiniPlayerManager.exitMiniMode() },
+                        onClose = onClose,
+                    )
+                }
+            }
         }
     }
 }
@@ -248,8 +327,8 @@ private fun Modifier.miniPlayerDrag(composeWindow: ComposeWindow): Modifier =
                 val rawX = windowAtStart.x + pointer.x - pointerAtStart.x
                 val rawY = windowAtStart.y + pointer.y - pointerAtStart.y
 
-                val w = composeWindow.width.takeIf { it > 0 } ?: 380
-                val h = composeWindow.height.takeIf { it > 0 } ?: 78
+                val w = composeWindow.width.takeIf { it > 0 } ?: 384
+                val h = composeWindow.height.takeIf { it > 0 } ?: 84
                 val clamped = DesktopMiniPlayerManager.clampToScreen(
                     rawX,
                     rawY,
@@ -262,8 +341,8 @@ private fun Modifier.miniPlayerDrag(composeWindow: ComposeWindow): Modifier =
             }
 
             // Save last clamped position on drag release
-            val w = composeWindow.width.takeIf { it > 0 } ?: 380
-            val h = composeWindow.height.takeIf { it > 0 } ?: 78
+            val w = composeWindow.width.takeIf { it > 0 } ?: 384
+            val h = composeWindow.height.takeIf { it > 0 } ?: 84
             DesktopMiniPlayerManager.savePosition(
                 lastClamped.x,
                 lastClamped.y,
@@ -295,49 +374,121 @@ fun DesktopMiniPlayerCard(
     }
     val animatedProgress by animateFloatAsState(targetValue = progressFraction)
 
-    val cardShape = remember { RoundedCornerShape(20.dp) }
+    val cardShape = remember { RoundedCornerShape(22.dp) }
+    val tokens = LocalViolenceAccent.current
+    val pixelfall = LocalViolencePixelfall.current
+    val liquidActive = isDesktopLiquidGlassActive()
 
-    // Dynamic accent resolution: uses user-selected custom color / style accent or Violence crimson
-    val accentColor = remember(style.enabled, style.customColor) {
-        if (style.enabled && style.customColor != 0) Color(style.customColor) else DefaultViolenceCrimson
+    // Dynamic accent resolution aligned with PixelFall / Violence Style tokens
+    val accentColor = remember(style.enabled, style.pixelfall, style.customColor, tokens) {
+        when {
+            (style.enabled || style.pixelfall) && !tokens.neutral -> Color(tokens.accent)
+            style.enabled && style.customColor != 0 -> Color(style.customColor)
+            else -> DefaultViolenceCrimson
+        }
     }
     val accentBright = remember(accentColor) {
         if (accentColor == DefaultViolenceCrimson) DefaultViolenceBright else accentColor
     }
-
-    val rimBrush = remember(accentColor) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.22f),
-                accentColor.copy(alpha = 0.36f),
-            ),
-        )
-    }
-    val bgBrush = remember {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xFA111117),
-                Color(0xFE0A0A0E),
-            ),
-        )
+    val lyricAccent = remember(style.enabled, style.pixelfall, tokens) {
+        if ((style.enabled || style.pixelfall) && !tokens.neutral) {
+            Color(tokens.textAccent)
+        } else {
+            Color.White.copy(alpha = 0.92f)
+        }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .clip(cardShape)
-            .background(bgBrush)
-            .border(0.75.dp, rimBrush, cardShape)
-            .drawBehind {
-                // Top inner specular highlight sheen (Violence signature)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.20f),
-                    start = Offset(20.dp.toPx(), 1.dp.toPx()),
-                    end = Offset(size.width - 20.dp.toPx(), 1.dp.toPx()),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            },
+    val miniBackdrop = rememberLayerBackdrop(enabled = liquidActive)
+    val miniFrameSink = remember(miniBackdrop) { { miniBackdrop.requestRefresh() } }
+    val glassTint = remember(style.enabled, style.pixelfall, tokens, liquidActive) {
+        when {
+            (style.enabled || style.pixelfall) && !tokens.neutral -> Color(tokens.accentSoft).copy(alpha = if (liquidActive) 0.42f else 0.78f)
+            liquidActive -> Color(0x6812131B)
+            else -> Color(0xE8101016)
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalPixelfallFrameSink provides (if (liquidActive) miniFrameSink else null),
+        LocalDesktopBackgroundBackdrop provides (if (liquidActive) miniBackdrop else null),
     ) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .clip(cardShape),
+        ) {
+            // Layer 0: Atmospheric PixelFall / Accent Backdrop recorded for real-time Liquid Glass refraction
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(cardShape)
+                    .layerBackdrop(miniBackdrop)
+                    .background(Color(0xDC08090E)),
+            ) {
+                if (pixelfall != null && !style.reduceTransparency) {
+                    PixelfallSurface(
+                        palette = pixelfall.palette,
+                        layout = PixelfallLayout.PLAYER,
+                        motion = pixelfall.motion,
+                        intensity = pixelfall.intensity,
+                        running = pixelfall.running,
+                        playing = isPlaying,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(accentColor.copy(alpha = 0.24f), Color.Transparent),
+                                        center = Offset(size.width * 0.18f, size.height * 0.25f),
+                                        radius = size.maxDimension * 0.8f,
+                                    ),
+                                )
+                            },
+                    )
+                }
+                // Subtle dark legibility scrim so header metadata, timestamps, and lyrics stay crisp
+                // over bright PixelFall highlights.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.26f),
+                                    Color.Black.copy(alpha = 0.18f),
+                                    Color.Black.copy(alpha = 0.28f),
+                                ),
+                            ),
+                        ),
+                )
+            }
+
+            // Layer 1: Refracting Kyant0 Liquid Glass surface + directional SDF specular rim
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .desktopLiquidPanel(
+                        shape = cardShape,
+                        backdrop = miniBackdrop,
+                        surfaceTint = glassTint,
+                        blurRadius = 14.dp,
+                        refractionHeight = 12.dp,
+                        refractionAmount = 18.dp,
+                        depthEffect = true,
+                        chromaticAberration = LocalDesktopChromaticAberration.current,
+                        withShadow = false,
+                    ),
+            )
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(cardShape),
+            ) {
         if (!isLyricsExpanded) {
             // Apple Music Compact Mini-Player Mode
             Row(
@@ -346,22 +497,22 @@ fun DesktopMiniPlayerCard(
                     .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Artwork Squircle (48dp x 48dp) with radiosity underglow
+                // Artwork Squircle (42dp x 42dp) with glass rim + radiosity underglow
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(42.dp)
                         .drawBehind {
                             if (isPlaying) {
                                 drawCircle(
                                     color = accentColor.copy(alpha = 0.35f),
-                                    radius = 26.dp.toPx(),
+                                    radius = 24.dp.toPx(),
                                     center = center,
                                 )
                             }
                         }
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF181820))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                        .border(0.75.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (!song?.thumbnailUrl.isNullOrBlank()) {
@@ -405,12 +556,12 @@ fun DesktopMiniPlayerCard(
                                 modifier = Modifier
                                     .size(4.dp)
                                     .clip(CircleShape)
-                                    .background(accentBright),
+                                    .background(lyricAccent),
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
                                 text = activeLyric!!,
-                                color = accentBright,
+                                color = lyricAccent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -429,7 +580,7 @@ fun DesktopMiniPlayerCard(
                         )
                     }
 
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
 
                     // Minimal inline scrubber line
                     Box(
@@ -448,7 +599,7 @@ fun DesktopMiniPlayerCard(
                                 val trackHeight = 2.dp.toPx()
                                 val trackY = (size.height - trackHeight) / 2
                                 drawRoundRect(
-                                    color = Color.White.copy(alpha = 0.12f),
+                                    color = Color.White.copy(alpha = 0.22f),
                                     topLeft = Offset(0f, trackY),
                                     size = Size(size.width, trackHeight),
                                     cornerRadius = CornerRadius(trackHeight / 2, trackHeight / 2),
@@ -492,6 +643,7 @@ fun DesktopMiniPlayerCard(
                         isPlaying = isPlaying,
                         accentBright = accentBright,
                         accentDark = accentColor,
+                        backdrop = miniBackdrop,
                         onClick = { DesktopMiniPlayerManager.onPlayPause() },
                     )
 
@@ -597,6 +749,7 @@ fun DesktopMiniPlayerCard(
                             isPlaying = isPlaying,
                             accentBright = accentBright,
                             accentDark = accentColor,
+                            backdrop = miniBackdrop,
                             onClick = { DesktopMiniPlayerManager.onPlayPause() },
                             size = 26.dp,
                             iconSize = 15.dp,
@@ -609,13 +762,17 @@ fun DesktopMiniPlayerCard(
                             size = 15.dp,
                         )
 
-                        // Highlighted active lyrics button: clicking collapses back to compact mode
+                        // Highlighted active lyrics pill: clicking collapses back to compact mode
                         Box(
                             modifier = Modifier
                                 .size(24.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(accentColor.copy(alpha = 0.35f))
-                                .border(0.75.dp, accentBright.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                .desktopLightweightGlass(
+                                    shape = RoundedCornerShape(8.dp),
+                                    fillColor = accentColor.copy(alpha = 0.36f),
+                                    highlightAlpha = 0.72f,
+                                    borderAlpha = 0.28f,
+                                )
+                                .violenceCapsuleGlowFor(style, tokens, cornerRadius = 8.dp)
                                 .clickable { DesktopMiniPlayerManager.toggleLyricsExpanded() },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -672,7 +829,7 @@ fun DesktopMiniPlayerCard(
                                 val trackHeight = 2.dp.toPx()
                                 val trackY = (size.height - trackHeight) / 2
                                 drawRoundRect(
-                                    color = Color.White.copy(alpha = 0.12f),
+                                    color = Color.White.copy(alpha = 0.22f),
                                     topLeft = Offset(0f, trackY),
                                     size = Size(size.width, trackHeight),
                                     cornerRadius = CornerRadius(trackHeight / 2, trackHeight / 2),
@@ -729,7 +886,7 @@ fun DesktopMiniPlayerCard(
                             Icon(
                                 imageVector = ViolenceIcons.LyricsQuote,
                                 contentDescription = null,
-                                tint = MiniSecondary.copy(alpha = 0.35f),
+                                tint = Color.White.copy(alpha = 0.45f),
                                 modifier = Modifier.size(36.dp),
                             )
                             Spacer(Modifier.height(10.dp))
@@ -769,7 +926,7 @@ fun DesktopMiniPlayerCard(
                                     ) {
                                         Text(
                                             text = "•••",
-                                            color = if (isActive) accentBright else MiniSecondary.copy(alpha = 0.35f),
+                                            color = if (isActive) lyricAccent else Color.White.copy(alpha = 0.50f),
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
@@ -794,8 +951,8 @@ fun DesktopMiniPlayerCard(
                                             text = line.text,
                                             color = when {
                                                 isActive -> Color.White
-                                                isLineHovered -> Color.White.copy(alpha = 0.85f)
-                                                else -> Color.White.copy(alpha = 0.45f)
+                                                isLineHovered -> Color.White.copy(alpha = 0.90f)
+                                                else -> Color.White.copy(alpha = 0.62f)
                                             },
                                             fontSize = if (isActive) 15.5.sp else 13.5.sp,
                                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
@@ -809,6 +966,8 @@ fun DesktopMiniPlayerCard(
                 }
             }
         }
+            }
+        }
     }
 }
 
@@ -817,37 +976,41 @@ private fun HeroPlayButton(
     isPlaying: Boolean,
     accentBright: Color,
     accentDark: Color,
+    backdrop: Backdrop?,
     onClick: () -> Unit,
     size: Dp = 28.dp,
     iconSize: Dp = 17.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-
-    val gradient = remember(hovered, accentBright, accentDark) {
-        if (hovered) {
-            Brush.linearGradient(
-                listOf(
-                    accentBright,
-                    accentDark.copy(alpha = 0.90f),
-                ),
-            )
-        } else {
-            Brush.linearGradient(
-                listOf(
-                    accentBright.copy(alpha = 0.92f),
-                    accentDark,
-                ),
-            )
-        }
-    }
+    val liquid = isDesktopLiquidGlassActive() && backdrop != null
+    val tint = if (hovered) accentBright.copy(alpha = 0.68f) else accentDark.copy(alpha = 0.56f)
 
     Box(
         modifier = Modifier
             .size(size)
-            .clip(CircleShape)
-            .background(gradient)
-            .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+            .then(
+                if (liquid) {
+                    Modifier.desktopLiquidPill(
+                        shape = CircleShape,
+                        backdrop = backdrop,
+                        surfaceTint = tint,
+                        blurRadius = 6.dp,
+                        refractionHeight = 7.dp,
+                        refractionAmount = 12.dp,
+                        interactive = true,
+                        chromaticAberration = LocalDesktopChromaticAberration.current,
+                        withShadow = false,
+                    )
+                } else {
+                    Modifier.desktopLightweightGlass(
+                        shape = CircleShape,
+                        fillColor = tint,
+                        highlightAlpha = 0.78f,
+                        borderAlpha = 0.30f,
+                    )
+                },
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -874,8 +1037,18 @@ private fun MiniIconButton(
     Box(
         modifier = Modifier
             .size(22.dp)
-            .clip(CircleShape)
-            .background(if (hovered) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .then(
+                if (hovered) {
+                    Modifier.desktopLightweightGlass(
+                        shape = CircleShape,
+                        fillColor = Color.White.copy(alpha = 0.14f),
+                        highlightAlpha = 0.55f,
+                        borderAlpha = 0.18f,
+                    )
+                } else {
+                    Modifier.clip(CircleShape)
+                },
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -901,8 +1074,18 @@ private fun MiniControlButton(
     Box(
         modifier = Modifier
             .size(24.dp)
-            .clip(CircleShape)
-            .background(if (hovered) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+            .then(
+                if (hovered) {
+                    Modifier.desktopLightweightGlass(
+                        shape = CircleShape,
+                        fillColor = Color.White.copy(alpha = 0.12f),
+                        highlightAlpha = 0.55f,
+                        borderAlpha = 0.18f,
+                    )
+                } else {
+                    Modifier.clip(CircleShape)
+                },
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -2,16 +2,13 @@ Violence
 Copyright (c) 2026 Yashaswa
 https://github.com/yashaswahuh/Violence
 
-This project is an unofficial, privately maintained, modified fork of BitChord:
-Original author: Kushagra Singh
-Original repository: https://github.com/kushagrasinghx/BitChord
-Copyright (C) 2026 Kushagra Singh
+This project is an unofficial, privately maintained, modified fork of BitChord.
 
 This project and its original upstream work are licensed under the GNU General Public License v3.0 (GPL-3.0).
 This fork remains licensed under the GNU General Public License v3.0 (GPL-3.0).
 
 Modifications from the original project began on October 30, 2026.
-This project is not affiliated with, endorsed by, or supported by the original author (Kushagra Singh).
+This project is not affiliated with, endorsed by, or supported by the original BitChord project.
 
 Third-Party Disclaimer:
 Violence is not affiliated with, endorsed by, or connected to YouTube, Google, Spotify, Last.fm, or Apple.
@@ -33,3 +30,49 @@ Unslop (experimental mode in Settings > Advanced & experimental options):
 - The copy, type-weight and spacing rules are adapted from "unslop" by Damir Sokolovsky (@heydamir),
   https://github.com/heydamir/unslop, licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
   Changes were made: the rules were translated to Compose and applied to Violence Style in polish mode.
+
+Liquid Glass UI ("Enhanced Liquid Glass" mode in Settings > Appearance):
+- The files in app/src/main/java/com/music/violence/ui/eglass are a Kotlin / Jetpack Compose port of the
+  components, shading and motion of Liquid Glass UI by Bilal Abdullah Gürşen,
+  https://github.com/bilalgursen/liquid-glass, used under the MIT License below.
+- The light and pull of a press are, as credited there, those of Glass HQ's liquid-glass,
+  https://github.com/Glass-HQ/liquid-glass (MIT License).
+
+Backdrop (the glass's blur, lens and highlight engine, vendored as source in
+app/src/main/java/com/music/violence/ui/components/backdrop and the matching desktop sources):
+- Kyant0/backdrop v2.0.0, https://github.com/Kyant0/backdrop, Copyright 2025 Kyant0,
+  licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+  Changes were made: the library is shipped as source, the Kotlin Multiplatform declarations were merged
+  into one Android source set, the package was renamed, and a backdrop resolution scale was added.
+
+UI effects (experimental, Settings > Advanced & experimental options): Pixel Card, Pixel Transition, Dither,
+Spotlight Card, Blur / Split / Shiny / Decrypted text, Animated List, Number Ticker and Pixel Blast are
+Compose implementations inspired by the effects of React Bits (https://reactbits.dev). No React Bits source
+code is included.
+
+Best Part (player scrubber highlight):
+- Crowd-sourced highlight (`poi_highlight`) and non-music (`music_offtopic`) timestamps are queried from the
+  open-source SponsorBlock API by Ajay Ramachandran (https://sponsor.ajay.app, https://github.com/ajayyy/SponsorBlock),
+  data licensed under CC BY-NC-SA 4.0.
+
+MIT License
+
+Copyright (c) 2026 Bilal Abdullah Gürşen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

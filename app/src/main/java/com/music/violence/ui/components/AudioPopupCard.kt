@@ -29,6 +29,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.violence.data.settings.AppSettings
+import com.music.violence.ui.eglass.GlassOpticsPresets
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.glassEdge
+import com.music.violence.ui.eglass.glassPane
+import com.music.violence.ui.eglass.glassRise
+import com.music.violence.ui.eglass.glassShaderSupported
+import com.music.violence.ui.eglass.glassWindowBackdrop
 import com.music.violence.ui.utils.containSheetGestures
 import com.music.violence.ui.player.LocalPlayerFrost
 import dev.chrisbanes.haze.HazeState
@@ -80,17 +87,38 @@ internal fun AudioPopupCard(
         Column(
             modifier = Modifier
                 .width(POPUP_WIDTH)
-                .clip(POPUP_CARD_SHAPE)
                 .then(
-                    // The ⋯ menu's frost — see [PlayerDrawer], whose drawers
-                    // these popups open from.
-                    when {
-                        reduceDynamicBlur -> Modifier.background(MenuFrostDark)
-                        frost != null -> with(frost) {
-                            Modifier.frostPanel(POPUP_CARD_SHAPE, MenuFrostDark.copy(alpha = MENU_FROST_ALPHA))
+                    if (enhancedGlass()) {
+                        // The player's own picture, not the page under the player: this card opens in
+                        // the player's window, and what is behind it is the player.
+                        val windowBackdrop = glassWindowBackdrop(LocalAppBackdrop.current)
+                        val backdrop = if (!reduceDynamicBlur && glassShaderSupported) windowBackdrop else null
+                        val base = GlassOpticsPresets.surface(dark = true)
+                        val optics = if (backdrop == null) {
+                            base.copy(tint = MenuFrostDark.copy(alpha = 0.96f))
+                        } else {
+                            base.copy(tint = MenuFrostDark.copy(alpha = 0.72f))
                         }
-                        else -> Modifier.liveMenuFrost(hazeState, MenuFrostDark)
-                    }
+                        Modifier
+                            .glassRise()
+                            .glassPane(POPUP_CARD_SHAPE, optics, MenuFrostDark, backdrop)
+                            .glassEdge(POPUP_CARD_SHAPE, dark = true)
+                            .clip(POPUP_CARD_SHAPE)
+                    } else {
+                        Modifier
+                            .clip(POPUP_CARD_SHAPE)
+                            .then(
+                                // The ⋯ menu's frost — see [PlayerDrawer], whose drawers
+                                // these popups open from.
+                                when {
+                                    reduceDynamicBlur -> Modifier.background(MenuFrostDark)
+                                    frost != null -> with(frost) {
+                                        Modifier.frostPanel(POPUP_CARD_SHAPE, MenuFrostDark.copy(alpha = MENU_FROST_ALPHA))
+                                    }
+                                    else -> Modifier.liveMenuFrost(hazeState, MenuFrostDark)
+                                }
+                            )
+                    },
                 )
                 // Swallows the tap before it reaches the scrim behind, so
                 // touching the card itself never dismisses it.

@@ -16,6 +16,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import com.music.violence.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,8 +59,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
@@ -64,6 +70,7 @@ import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Storage
 import com.music.violence.ui.icons.ViolenceIcons
 import coil3.compose.AsyncImage
@@ -72,11 +79,15 @@ import com.music.violence.data.model.HEADER_ART_PX
 import com.music.violence.data.model.HomeShelf
 import com.music.violence.data.model.ROW_ART_PX
 import com.music.violence.data.model.ShelfItem
+import com.music.violence.data.model.ShelfLayout
 import com.music.violence.data.model.Song
+import com.music.violence.data.model.TopPick
+import com.music.violence.data.model.TopPickMood
 import com.music.violence.data.model.UiState
 import java.util.Locale
 import com.music.violence.data.model.artworkAt
 import com.music.violence.data.settings.LibraryViewType
+import com.music.violence.ui.components.CardHoverOverlay
 import com.music.violence.ui.components.HERO_CARD_RATIO
 import com.music.violence.ui.components.MessageState
 import com.music.violence.ui.components.PAGE_GUTTER
@@ -147,9 +158,25 @@ fun HomeScreen(
     leadHero: Boolean = true,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
+    topPicks: List<TopPick>? = null,
+    topPicksLoading: Boolean = false,
+    listenerName: String? = null,
+    onTopPickClick: ((TopPick, String) -> Unit)? = null,
+    onTopPickLongPress: ((TopPick) -> Unit)? = null,
+    onMoodClick: ((TopPickMood, String) -> Unit)? = null,
+    onMoodsShowAll: () -> Unit = {},
+    artworkMotion: Boolean = true,
+    onRecentsHeaderClick: (() -> Unit)? = null,
+    showTitleWordmark: Boolean = true,
 ) {
     val recentsViewType by AppUi.host.homeRecentsViewType.collectAsStateWithLifecycle()
+    val feedReady = state !is UiState.Loading
 
+    CompositionLocalProvider(
+        LocalArtworkMotion provides (artworkMotion && feedReady),
+        LocalArtworkImages provides feedReady,
+    ) {
+    PausedWhileScrolling(listState) {
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
@@ -160,8 +187,8 @@ fun HomeScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             // The heading sits higher than the other tabs' first row: pull the
-            // whole feed up by [HOME_TITLE_LIFT] with it.
-            contentPadding = if (title != null) {
+            // whole feed up by [HOME_TITLE_LIFT] with it when wordmark is stacked.
+            contentPadding = if (title != null && showTitleWordmark) {
                 PaddingValues(
                     top = (contentPadding.calculateTopPadding() - HOME_TITLE_LIFT).coerceAtLeast(0.dp),
                     bottom = contentPadding.calculateBottomPadding(),
@@ -171,11 +198,24 @@ fun HomeScreen(
             },
         ) {
             if (title != null) {
-                item { HomeTitle(title) }
+                item { HomeTitle(title, showWordmark = showTitleWordmark) }
             }
             if (!signedIn && onSignIn != null) {
                 item {
                     SignInBanner(onSignIn = onSignIn, modifier = Modifier.padding(bottom = 8.dp))
+                }
+            }
+            if (onTopPickClick != null) {
+                when {
+                    !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
+                        TopPicksShelf(
+                            picks = topPicks,
+                            listenerName = listenerName,
+                            onClick = onTopPickClick,
+                            onLongPress = onTopPickLongPress,
+                        )
+                    }
+                    topPicks == null && topPicksLoading -> topPicksSkeleton()
                 }
             }
             when (state) {
@@ -217,11 +257,16 @@ fun HomeScreen(
                                 },
                             )
                         },
+                        onRecentsHeaderClick = onRecentsHeaderClick,
+                        onMoodClick = onMoodClick,
+                        onMoodsShowAll = onMoodsShowAll,
                     )
                     if (loadingMore) feedMoreSkeleton()
                 }
             }
         }
+    }
+    }
     }
 
     if (onLoadMore != null && state is UiState.Success) {
@@ -257,11 +302,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     firstIsHero: Boolean = true,
     recentsViewType: LibraryViewType,
     onRecentsViewTypeToggle: () -> Unit,
+    onRecentsHeaderClick: (() -> Unit)? = null,
+    onMoodClick: ((TopPickMood, String) -> Unit)? = null,
+    onMoodsShowAll: () -> Unit = {},
 ) {
     shelves.forEachIndexed { index, shelf ->
+        val isRecents = index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true)
+        if (index == 1 && onMoodClick != null) {
+            item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+        }
         item(key = shelf.title + index) {
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
-            if (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true)) {
+            if (isRecents) {
                 RecentShelf(
                     shelf = shelf,
                     onItemClick = openItem,
@@ -270,8 +322,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     isPlaying = isPlaying,
                     viewType = recentsViewType,
                     onViewTypeToggle = onRecentsViewTypeToggle,
+                    onHeaderClick = onRecentsHeaderClick,
                 )
-            } else if (index == 0 && firstIsHero) {
+            } else if (shelf.layout == ShelfLayout.LIST) {
+                TrackGridShelf(
+                    shelf = shelf,
+                    onItemClick = openItem,
+                    onItemLongPress = onItemLongPress,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                )
+            } else if (index == 0 && firstIsHero && shelf.layout == ShelfLayout.CARDS) {
                 HeroShelf(
                     shelf = shelf,
                     onItemClick = openItem,
@@ -290,9 +351,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
             }
         }
     }
+    if (shelves.size <= 1 && onMoodClick != null) {
+        item(key = "find-your-mood-tail") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+    }
 }
 
-/** The same four-rows-per-page treatment used by an artist's Top songs. */
+/** The same four-rows-per-page treatment used by an artist's Top songs and Web's TrackShelf. */
 @Composable
 private fun RecentShelf(
     shelf: HomeShelf,
@@ -302,6 +366,7 @@ private fun RecentShelf(
     isPlaying: Boolean,
     viewType: LibraryViewType,
     onViewTypeToggle: () -> Unit,
+    onHeaderClick: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
         RecentSectionHeader(
@@ -309,6 +374,7 @@ private fun RecentShelf(
             subtitle = shelf.subtitle,
             viewType = viewType,
             onViewTypeToggle = onViewTypeToggle,
+            onHeaderClick = onHeaderClick,
         )
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         if (viewType == LibraryViewType.LIST) {
@@ -356,12 +422,49 @@ private fun RecentShelf(
     }
 }
 
+/** A 4-rows-per-column track grid shelf (Quick picks, Song mixes, Listen again). */
+@Composable
+private fun TrackGridShelf(
+    shelf: HomeShelf,
+    onItemClick: (ShelfItem) -> Unit,
+    onItemLongPress: ((ShelfItem) -> Unit)?,
+    currentSong: Song?,
+    isPlaying: Boolean,
+) {
+    Column(Modifier.padding(bottom = 26.dp)) {
+        SectionHeader(shelf.title, shelf.subtitle)
+        val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
+        BoxWithConstraints {
+            val columnWidth = trackColumnWidth(maxWidth)
+            ShelfRow(
+                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(shelf.items.chunked(RECENT_TRACKS_PER_COLUMN)) { column ->
+                    Column(Modifier.width(columnWidth)) {
+                        column.forEach { item ->
+                            RecentTrackRow(
+                                item = item,
+                                onClick = { onItemClick(item) },
+                                onLongPress = onItemLongPress?.let { { it(item) } },
+                                isCurrent = isCurrentItem(item),
+                                isPlaying = isCurrentItem(item) && isPlaying,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RecentSectionHeader(
     title: String,
     subtitle: String,
     viewType: LibraryViewType,
     onViewTypeToggle: () -> Unit,
+    onHeaderClick: (() -> Unit)? = null,
 ) {
     val violence = LocalViolenceShared.current
     if (violence != null) {
@@ -384,14 +487,35 @@ private fun RecentSectionHeader(
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Column(
+            Modifier
+                .weight(1f)
+                .then(
+                    if (onHeaderClick != null) {
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onHeaderClick)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (onHeaderClick != null) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = ViolenceIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
@@ -464,26 +588,49 @@ fun CompactTrackRow(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
+            .background(if (hovered) Color.White.copy(alpha = 0.07f) else Color.Transparent)
+            .hoverable(interaction)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress)
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(48.dp)) {
+        Box(Modifier.size(44.dp)) {
             AsyncImage(
                 model = thumbnailUrl.artworkAt(ROW_ART_PX),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .thumbnailBorder(RoundedCornerShape(7.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .thumbnailBorder(RoundedCornerShape(6.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             )
-            if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+            if (isCurrent && isPlaying) {
+                SearchPlayingBars(Modifier.align(Alignment.Center))
+            } else if (hovered) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.48f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -503,36 +650,33 @@ fun CompactTrackRow(
             )
         }
         if (onLongPress != null) {
-            RowMoreButton(onClick = onLongPress)
+            Box(Modifier.graphicsLayer { alpha = if (hovered) 1f else 0f }) {
+                RowMoreButton(onClick = onLongPress)
+            }
         }
     }
 }
 
-/**
- * Listen now's large heading, with the wordmark stacked above it.
- *
- * Only the home tab carries it — the top bar no longer shows the logo, so this
- * is where the app's mark lives. Its height is taken from the heading's own
- * font size rather than a fixed dp, so the two keep their proportion under the
- * system font scale.
- */
 @Composable
-private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
+private fun HomeTitle(title: String, modifier: Modifier = Modifier, showWordmark: Boolean = true) {
     val style = MaterialTheme.typography.displayLarge
     val logoHeight = with(LocalDensity.current) { (style.fontSize * LOGO_TO_FONT).toDp() }
     Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp)) {
-        Icon(
-            painter = painterResource(Res.drawable.ic_logo),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier
-                .padding(bottom = 14.dp)
-                .height(logoHeight)
-                .aspectRatio(LOGO_ASPECT),
-        )
+        if (showWordmark) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_logo),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier
+                    .padding(bottom = 14.dp)
+                    .height(logoHeight)
+                    .aspectRatio(LOGO_ASPECT),
+            )
+        }
         Text(
             text = title,
             style = style,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
         )
     }
@@ -552,7 +696,12 @@ private const val LOGO_ASPECT = 730f / 484f
  * Home and Explore never pass it, so their heading is unchanged.
  */
 @Composable
-internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() -> Unit)? = null) {
+internal fun SectionHeader(
+    title: String,
+    subtitle: String = "",
+    onShowAll: (() -> Unit)? = null,
+    hero: Boolean = false,
+) {
     val displayTitle = localizeShelfTitle(title)
     val displaySubtitle = localizeShelfSubtitle(subtitle)
     val violence = LocalViolenceShared.current
@@ -562,7 +711,7 @@ internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() 
             subtitle = displaySubtitle,
             onShowAll = onShowAll,
             showAllLabel = stringResource(Res.string.show_all),
-            hero = false,
+            hero = hero,
             style = violence,
         )
         return
@@ -826,6 +975,8 @@ private fun HeroCard(
     val scrim = if (violence != null) ViolenceCardScrim else Brush.verticalGradient(
         listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
     )
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Box(
         modifier = modifier
             .aspectRatio(HERO_CARD_RATIO)
@@ -833,6 +984,7 @@ private fun HeroCard(
             .then(if (violence == null) Modifier.thumbnailBorder(shape) else Modifier)
             .violenceCardRim(violence, first = false, shape = shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            .hoverable(interaction)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress),
     ) {
@@ -868,6 +1020,11 @@ private fun HeroCard(
                 )
             }
         }
+        CardHoverOverlay(
+            hovered = hovered,
+            onMenuClick = onLongPress,
+            showPlayPlatter = false,
+        )
     }
 }
 
@@ -888,6 +1045,8 @@ internal fun Shelf(
     currentSong: Song? = null,
     isPlaying: Boolean = false,
 ) {
+    val isVideoShelf = shelf.layout == ShelfLayout.VIDEO
+    val cardWidth = if (isVideoShelf) 220.dp else SHELF_CARD_WIDTH
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(shelf.title, shelf.subtitle)
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
@@ -901,6 +1060,8 @@ internal fun Shelf(
                     item = item,
                     onClick = { onItemClick(item) },
                     onLongPress = onItemLongPress?.let { { it(item) } },
+                    modifier = Modifier.width(cardWidth),
+                    aspectRatio = if (isVideoShelf || item.isVideo) 16f / 9f else 1f,
                     isCurrent = isCurrentItem(item),
                     isPlaying = isCurrentItem(item) && isPlaying,
                 )
@@ -1010,11 +1171,16 @@ internal fun ShelfCard(
     modifier: Modifier = Modifier.width(SHELF_CARD_WIDTH),
     /** Set on a Library playlist card that's in [AppSettings.pinnedPlaylists][com.music.violence.data.settings.AppSettings.pinnedPlaylists]. */
     isPinned: Boolean = false,
+    aspectRatio: Float = 1f,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val playable = item.videoId != null
     Column(
         modifier = modifier
+            .hoverable(interaction)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress),
     ) {
@@ -1024,7 +1190,7 @@ internal fun ShelfCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1f)
+                        .aspectRatio(aspectRatio)
                         .clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1066,18 +1232,24 @@ internal fun ShelfCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .thumbnailBorder(RoundedCornerShape(12.dp))
+                        .aspectRatio(aspectRatio)
+                        .clip(RoundedCornerShape(10.dp))
+                        .thumbnailBorder(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     AsyncImage(
                         model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
                         contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+                    CardHoverOverlay(
+                        hovered = hovered,
+                        onPlayClick = if (playable) onClick else null,
+                        onMenuClick = onLongPress,
+                        showPlayPlatter = playable,
+                    )
                 }
             }
         }

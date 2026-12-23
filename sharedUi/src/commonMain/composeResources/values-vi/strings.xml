@@ -198,4 +198,14 @@
     <string name="search_library_empty">Tìm các bài hát trong thư mục Nhạc cục bộ của bạn.</string>
     <string name="search_library_hint">Bài hát, nghệ sĩ và album</string>
     <string name="search_library_no_results">Không có gì trong Nhạc cục bộ khớp với “%1$s”.</string>
+    <string name="radio">Radio</string>
+    <string name="radio_mixes">Mix dành cho bạn</string>
+    <string name="radio_artist_stations">Đài nghệ sĩ</string>
+    <string name="radio_artist_label">Radio %1$s</string>
+    <string name="radio_song_stations">Từ các bài vừa nghe</string>
+    <string name="radio_genre_stations">Đài theo thể loại</string>
+    <string name="radio_sign_in">Đăng nhập YouTube Music để có các đài theo thói quen nghe của bạn</string>
+    <string name="pin">Ghim</string>
+    <string name="unpin">Bỏ ghim</string>
+    <string name="library_no_playlists">Chưa có danh sách phát nào. Nhấn + ở trên cùng để tạo hoặc nhập.</string>
 </resources>

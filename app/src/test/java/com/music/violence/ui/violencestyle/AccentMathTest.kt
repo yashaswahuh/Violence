@@ -50,16 +50,28 @@ class AccentMathTest {
     @Test fun clampKeepsChromaticColoursInRange() {
         for (c in listOf(pureBlue, pureRed, 0xFF0A0AFF.toInt(), 0xFF332211.toInt(), 0xFFFFEECC.toInt())) {
             if (AccentMath.isNeutral(c)) continue
-            val hsl = AccentMath.toHsl(AccentMath.clampAccent(c))
-            assertTrue("s=${hsl.s}", hsl.s in 0.54f..0.91f)
-            assertTrue("l=${hsl.l}", hsl.l in 0.44f..0.66f)
+            val ok = AccentMath.toOklch(AccentMath.clampAccent(c))
+            assertTrue("oklch.c=${ok.c}", ok.c in 0.08f..0.24f)
+            assertTrue("oklch.l=${ok.l}", ok.l in 0.56f..0.88f)
         }
     }
 
     @Test fun clampKeepsTheHue() {
-        val before = AccentMath.toHsl(pureBlue).h
-        val after = AccentMath.toHsl(AccentMath.clampAccent(pureBlue)).h
-        assertEquals(before, after, 2f)
+        for (c in listOf(pureBlue, pureRed, 0xFFF2C230.toInt(), 0xFF2FBF71.toInt(), 0xFF8B5CF6.toInt())) {
+            val before = AccentMath.toOklch(c).h
+            val after = AccentMath.toOklch(AccentMath.clampAccent(c)).h
+            assertTrue("hue drifted for ${Integer.toHexString(c)}: $before -> $after", AccentMath.hueDistance(before, after) < 4f)
+        }
+    }
+
+    @Test fun oklchRoundTrips() {
+        for (c in listOf(0xFF3F7BFF.toInt(), 0xFFE5384F.toInt(), 0xFF2FBF71.toInt(), 0xFFF2C230.toInt(), 0xFF8B5CF6.toInt())) {
+            val ok = AccentMath.toOklch(c)
+            val back = AccentMath.fromOklch(ok.l, ok.c, ok.h)
+            assertTrue(abs(AccentMath.red(c) - AccentMath.red(back)) <= 2)
+            assertTrue(abs(AccentMath.green(c) - AccentMath.green(back)) <= 2)
+            assertTrue(abs(AccentMath.blue(c) - AccentMath.blue(back)) <= 2)
+        }
     }
 
     @Test fun grayAndNearWhiteAreNeutral() {
@@ -118,6 +130,46 @@ class AccentMathTest {
         val b = AccentMath.fromHsl(AccentMath.toHsl(a).h + 2f, AccentMath.toHsl(a).s, AccentMath.toHsl(a).l + 0.01f)
         assertTrue(AccentMath.isNegligibleChange(a, b))
         assertFalse(AccentMath.isNegligibleChange(a, 0xFFE5384F.toInt()))
+    }
+
+    @Test fun deltaEIsZeroForTheSameColourAndSymmetric() {
+        val a = 0xFF3F7BFF.toInt()
+        val b = 0xFFE5384F.toInt()
+        assertEquals(0f, AccentMath.deltaEOk(a, a), 0.0001f)
+        assertEquals(AccentMath.deltaEOk(a, b), AccentMath.deltaEOk(b, a), 0.0001f)
+        // Blue and red are plainly different colours, far past the smallest visible step.
+        assertTrue(AccentMath.deltaEOk(a, b) > 0.2f)
+    }
+
+    @Test fun aPaleTintIsNeutralEvenThoughHslCallsItSaturated() {
+        // 94% light with a whisper of pink: HSL saturation is ~0.3, OKLCH chroma is ~0.01.
+        val pastel = 0xFFF2E6EA.toInt()
+        assertTrue(AccentMath.isNeutral(pastel))
+        assertTrue(AccentMath.isDull(pastel))
+    }
+
+    @Test fun aDuskyColourIsNotDullJustBecauseItIsMuted() {
+        val dustyTeal = 0xFF4F8A8B.toInt()
+        assertFalse(AccentMath.isDull(dustyTeal))
+        assertFalse(AccentMath.isNeutral(dustyTeal))
+    }
+
+    @Test fun aMutedColourIsLiftedOnlyPartWayToTheChromaFloor() {
+        val dustyTeal = 0xFF4F8A8B.toInt()
+        val before = AccentMath.toOklch(dustyTeal).c
+        val after = AccentMath.toOklch(AccentMath.clampAccent(dustyTeal)).c
+        assertTrue("chroma $before -> $after", after > before)
+        assertTrue("lifted all the way: $after", after < AccentMath.MIN_OKLCH_CHROMA + 0.005f)
+        assertTrue("not enough life: $after", after >= before)
+    }
+
+    @Test fun theSameHueStepIsBiggerAtAVividColourThanAtADullOne() {
+        // The old HSL rule treated "hue within 6 degrees" as one amount everywhere.
+        val vivid = 0xFF0050FF.toInt()
+        val vividStep = AccentMath.fromHsl(AccentMath.toHsl(vivid).h + 6f, 1f, 0.5f)
+        val dull = 0xFF6F6A66.toInt()
+        val dullStep = AccentMath.fromHsl(AccentMath.toHsl(dull).h + 6f, AccentMath.toHsl(dull).s, AccentMath.toHsl(dull).l)
+        assertTrue(AccentMath.deltaEOk(vivid, vividStep) > AccentMath.deltaEOk(dull, dullStep))
     }
 
     @Test fun withAlphaKeepsRgb() {

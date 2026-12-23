@@ -1,5 +1,6 @@
 package com.music.violence.ui.violencestyle
 
+import com.music.violence.ui.eglass.AppToast
 import android.content.Context
 import android.content.SharedPreferences
 import android.widget.Toast
@@ -10,6 +11,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object StylePrefsParse {
     inline fun <reified T : Enum<T>> enumOr(raw: String?, default: T): T =
         enumValues<T>().firstOrNull { it.name == raw } ?: default
+}
+
+/** Violence Style and Pixelfall are two looks, and only one of them is ever on. */
+object StyleChoice {
+    /** Whether the style is on, given what was saved for each: Pixelfall, when saved, is the one kept. */
+    fun styleOn(savedStyle: Boolean, savedPixelfall: Boolean): Boolean = savedStyle && !savedPixelfall
 }
 
 /**
@@ -34,14 +41,17 @@ object ViolenceStyleSettings {
     private const val KEY_AUTOMIX_COVER = P + "automix_cover_animation"
     private const val KEY_LYRICS_QUOTE = P + "lyrics_quote_card"
     private const val KEY_UNSLOP = P + "unslop"
+    internal const val KEY_PIXELFALL = P + "pixelfall"
+    private const val KEY_PIXELFALL_FRAMED_ARTWORK = P + "pixelfall_framed_artwork"
+    private const val KEY_PIXELFALL_TRUE_COLORS = P + "pixelfall_true_colors"
     internal const val KEY_PENDING = P + "startup_pending"
     internal const val KEY_NOTICE = P + "safe_mode_notice"
     private const val KEY_GLASS_PROMPT_SHOWN = P + "glass_recommendation_shown"
 
     private var prefs: SharedPreferences? = null
 
-    /** On by default: Violence Style is the app's look. A saved choice always wins over this. */
-    val enabled = MutableStateFlow(true)
+    /** Off by default: Pixelfall is the app's default look. A saved choice always wins over this. */
+    val enabled = MutableStateFlow(false)
     val background = MutableStateFlow(StyleDefaults.BACKGROUND)
     val motion = MutableStateFlow(StyleDefaults.MOTION)
     val intensity = MutableStateFlow(StyleDefaults.INTENSITY)
@@ -56,8 +66,8 @@ object ViolenceStyleSettings {
     /** The account menu drawn as Liquid Glass (the bars' lens and blur). Off by default. */
     val accountLiquidGlass = MutableStateFlow(false)
 
-    /** Album and playlist pages open with the cover filling the top of the page, like the player. Off by default. */
-    val fullCoverPages = MutableStateFlow(false)
+    /** Album and playlist pages open with the whole cover filling the top of the page, like Apple Music. On by default. */
+    val fullCoverPages = MutableStateFlow(true)
 
     /** The player's cover art glides from one song to the next through an Automix blend. Off by default. */
     val automixCoverAnimation = MutableStateFlow(false)
@@ -72,13 +82,27 @@ object ViolenceStyleSettings {
      */
     val unslop = MutableStateFlow(false)
 
+    /** Pixelfall (default): curved glow with falling pixel curtains and grain, following song accents. */
+    val pixelfall = MutableStateFlow(true)
+
+    /** Pixelfall player artwork style: crisp rounded card (true) vs full-bleed cover (false). */
+    val pixelfallFramedArtwork = MutableStateFlow(true)
+
+    /** Pixelfall colour generation: full multi-swatch song art (true) vs harmonized preset-leaning (false). */
+    val pixelfallTrueColors = MutableStateFlow(true)
+
     /** True after safe mode switched the style off; cleared when the user turns it on again. */
     val safeModeTriggered = MutableStateFlow(false)
 
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = p
-        enabled.value = p.getBoolean(KEY_ENABLED, true)
+        // Only one of Violence Style and Pixelfall is ever on. A phone that saved both keeps
+        // Pixelfall: Pixelfall is the default unless someone explicitly turned it off.
+        val savedStyle = p.getBoolean(KEY_ENABLED, false)
+        val savedPixelfall = p.getBoolean(KEY_PIXELFALL, true)
+        enabled.value = StyleChoice.styleOn(savedStyle, savedPixelfall)
+        if (enabled.value != savedStyle) p.edit().putBoolean(KEY_ENABLED, enabled.value).apply()
         background.value = StylePrefsParse.enumOr(p.getString(KEY_BACKGROUND, null), StyleDefaults.BACKGROUND)
         motion.value = StylePrefsParse.enumOr(p.getString(KEY_MOTION, null), StyleDefaults.MOTION)
         intensity.value = StylePrefsParse.enumOr(p.getString(KEY_INTENSITY, null), StyleDefaults.INTENSITY)
@@ -88,10 +112,13 @@ object ViolenceStyleSettings {
         reduceTransparency.value = p.getBoolean(KEY_REDUCE_TRANSPARENCY, false)
         detailGlow.value = p.getBoolean(KEY_DETAIL_GLOW, StyleDefaults.DETAIL_GLOW)
         accountLiquidGlass.value = p.getBoolean(KEY_ACCOUNT_LIQUID_GLASS, false)
-        fullCoverPages.value = p.getBoolean(KEY_FULL_COVER, false)
+        fullCoverPages.value = p.getBoolean(KEY_FULL_COVER, true)
         automixCoverAnimation.value = p.getBoolean(KEY_AUTOMIX_COVER, false)
         lyricsQuoteCard.value = p.getBoolean(KEY_LYRICS_QUOTE, false)
         unslop.value = p.getBoolean(KEY_UNSLOP, false)
+        pixelfall.value = savedPixelfall
+        pixelfallFramedArtwork.value = p.getBoolean(KEY_PIXELFALL_FRAMED_ARTWORK, true)
+        pixelfallTrueColors.value = true
         safeModeTriggered.value = p.getBoolean(KEY_NOTICE, false)
     }
 
@@ -102,15 +129,18 @@ object ViolenceStyleSettings {
         prefs?.edit()?.putBoolean(KEY_GLASS_PROMPT_SHOWN, true)?.apply()
     }
 
+    /** Turning Violence Style on turns Pixelfall off. */
     fun setEnabled(value: Boolean) {
+        if (value) setPixelfall(false)
         enabled.value = value
-        val e = prefs?.edit()?.putBoolean(KEY_ENABLED, value) ?: return
-        if (value) {
-            // Turning it on again after a safe-mode shutdown: start counting from zero.
-            safeModeTriggered.value = false
-            e.putInt(KEY_PENDING, 0).putBoolean(KEY_NOTICE, false)
-        }
-        e.apply()
+        prefs?.edit()?.putBoolean(KEY_ENABLED, value)?.apply()
+        if (value) clearSafeMode()
+    }
+
+    /** Turning something on again after a safe-mode shutdown: start counting from zero. */
+    private fun clearSafeMode() {
+        safeModeTriggered.value = false
+        prefs?.edit()?.putInt(KEY_PENDING, 0)?.putBoolean(KEY_NOTICE, false)?.apply()
     }
 
     fun setBackground(value: StyleBackground) { background.value = value; put(KEY_BACKGROUND, value.name) }
@@ -159,6 +189,26 @@ object ViolenceStyleSettings {
         prefs?.edit()?.putBoolean(KEY_UNSLOP, value)?.apply()
     }
 
+    /** Pixelfall (experimental) is the other look: turning it on turns Violence Style off. */
+    fun setPixelfall(value: Boolean) {
+        pixelfall.value = value
+        prefs?.edit()?.putBoolean(KEY_PIXELFALL, value)?.apply()
+        if (value) {
+            setEnabled(false)
+            clearSafeMode()
+        }
+    }
+
+    fun setPixelfallFramedArtwork(value: Boolean) {
+        pixelfallFramedArtwork.value = value
+        prefs?.edit()?.putBoolean(KEY_PIXELFALL_FRAMED_ARTWORK, value)?.apply()
+    }
+
+    fun setPixelfallTrueColors(value: Boolean) {
+        pixelfallTrueColors.value = value
+        prefs?.edit()?.putBoolean(KEY_PIXELFALL_TRUE_COLORS, value)?.apply()
+    }
+
     private fun put(key: String, value: String) {
         prefs?.edit()?.putString(key, value)?.apply()
     }
@@ -177,20 +227,23 @@ object ViolenceStyleBoot {
         val prefs = context.applicationContext.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         val decision = StyleSafeModeLogic.onStart(
             pending = prefs.getInt(ViolenceStyleSettings.KEY_PENDING, 0),
-            styleEnabled = ViolenceStyleSettings.enabled.value,
+            styleEnabled = ViolenceStyleSettings.enabled.value || ViolenceStyleSettings.pixelfall.value,
         )
         val editor = prefs.edit().putInt(ViolenceStyleSettings.KEY_PENDING, decision.pending)
         if (decision.disableStyle) {
             editor.putBoolean(ViolenceStyleSettings.KEY_ENABLED, false)
+                // Or turning the style back on would walk straight into the same crash.
+                .putBoolean(ViolenceStyleSettings.KEY_PIXELFALL, false)
                 .putBoolean(ViolenceStyleSettings.KEY_NOTICE, true)
         }
         editor.commit()
         if (decision.disableStyle) {
             ViolenceStyleSettings.enabled.value = false
+            ViolenceStyleSettings.pixelfall.value = false
             ViolenceStyleSettings.safeModeTriggered.value = true
         }
         if (decision.showNotice) {
-            Toast.makeText(context, R.string.vs_safe_mode_notice, Toast.LENGTH_LONG).show()
+            AppToast.show(context, R.string.vs_safe_mode_notice, Toast.LENGTH_LONG)
         }
     }
 

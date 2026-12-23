@@ -2,6 +2,7 @@ package com.music.violence.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.music.violence.data.canvas.CanvasArtwork
 import com.music.violence.data.settings.LibrarySort
 import com.music.violence.data.settings.LibraryViewType
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,12 @@ interface AppUiHost {
     /** Video ids of the tracks already downloaded, for the mark on their rows. */
     @Composable
     fun downloadedIds(): Set<String>
+
+    /** A release's motion cover, for Home's Top Picks. */
+    suspend fun releaseMotion(album: String, artist: String): CanvasArtwork? = null
+
+    /** Apple Music's looping clip of the YouTube artist [browseId], billed as [artistName]. */
+    suspend fun artistMotion(browseId: String, artistName: String): CanvasArtwork? = null
 }
 
 object AppUi {

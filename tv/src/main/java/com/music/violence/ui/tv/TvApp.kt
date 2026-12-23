@@ -77,6 +77,8 @@ import com.music.violence.ui.tv.dialogs.TvProfileDialog
 import com.music.violence.ui.tv.dialogs.TvProfileSuggestionDialog
 import com.music.violence.ui.tv.dialogs.TvUpdateDialog
 import com.music.violence.data.profile.ProfileManager
+import com.music.violence.data.settings.AppSettings
+import com.music.violence.ui.theme.rememberArtworkRichSwatches
 import com.music.violence.ui.tv.player.TvNowPlayingScreen
 import com.music.violence.ui.tv.screens.TvDetailScreen
 import com.music.violence.ui.tv.screens.TvExploreScreen
@@ -86,6 +88,14 @@ import com.music.violence.ui.tv.screens.TvSearchScreen
 import com.music.violence.ui.tv.screens.TvSettingsScreen
 import com.music.violence.ui.tv.theme.TvGlass
 import com.music.violence.ui.tv.theme.TvThemeColors
+import com.music.violence.ui.violencestyle.AccentEngine
+import com.music.violence.ui.violencestyle.PixelfallLayout
+import com.music.violence.ui.violencestyle.PixelfallPalette
+import com.music.violence.ui.violencestyle.PixelfallPalettes
+import com.music.violence.ui.violencestyle.PixelfallSurface
+import com.music.violence.ui.violencestyle.StyleIntensity
+import com.music.violence.ui.violencestyle.StyleMotion
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.delay
 
 /** The tabs of the top bar. Now Playing is a tab too, but it opens the player rather than a page. */
@@ -191,11 +201,29 @@ fun TvApp(
     }
 
 
+    val pixelfallOn by TvSettings.tvPixelfallEnabled.collectAsState()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsState()
+    val reduceTransparency by AppSettings.reduceDynamicBlur.collectAsState()
+    val showTvPixelfall = pixelfallOn && !reduceTransparency
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .tvCanvas(playerState.song?.thumbnailUrl),
+            .then(
+                if (showTvPixelfall) Modifier.background(Color(0xFF05050A))
+                else Modifier.tvCanvas(playerState.song?.thumbnailUrl),
+            ),
     ) {
+        if (showTvPixelfall) {
+            TvPixelfallBackdrop(
+                artworkUrl = playerState.song?.thumbnailUrl,
+                layout = PixelfallLayout.PAGE,
+                playing = playerState.isPlaying,
+                running = !isNowPlayingOpen,
+                motion = if (reduceMotion) StyleMotion.OFF else StyleMotion.NORMAL,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         AnimatedContent(
             targetState = isRunningSetup,
             transitionSpec = { fadeIn(tween(220)).togetherWith(fadeOut(tween(160))) },
@@ -283,6 +311,69 @@ fun TvApp(
         // A song or a profile that arrived as a link: always asks first (Phase 9).
         if (!isRunningSetup) TvIncomingLinkDialogs(mediaController)
     }
+}
+
+@Composable
+internal fun TvPixelfallBackdrop(
+    artworkUrl: String?,
+    layout: PixelfallLayout,
+    playing: Boolean,
+    running: Boolean,
+    motion: StyleMotion = StyleMotion.NORMAL,
+    modifier: Modifier = Modifier,
+) {
+    val trueColors by TvSettings.tvPixelfallTrueColors.collectAsState()
+    var stableUrl by remember { mutableStateOf(artworkUrl) }
+    LaunchedEffect(artworkUrl) {
+        if (artworkUrl != stableUrl) {
+            delay(400L)
+            stableUrl = artworkUrl
+        }
+    }
+    val swatches = rememberArtworkRichSwatches(stableUrl)
+    var held by remember { mutableStateOf<PixelfallPalette?>(null) }
+    var lastTrueColors by remember { mutableStateOf(trueColors) }
+    LaunchedEffect(swatches, trueColors) {
+        val colours = swatches ?: return@LaunchedEffect
+        val next = if (trueColors) {
+            PixelfallPalettes.fromTrueArtwork(colours.first(), colours.drop(1))
+        } else {
+            PixelfallPalettes.from(colours.first(), colours.drop(1))
+        }
+        val current = held
+        if (
+            current == null ||
+            lastTrueColors != trueColors ||
+            AccentEngine.shouldReplace(current.vivid, next.vivid) ||
+            AccentEngine.shouldReplace(current.deepGlow, next.deepGlow)
+        ) {
+            held = next
+            lastTrueColors = trueColors
+        }
+    }
+    val target = held ?: PixelfallPalettes.NEUTRAL
+    val fadeMs = if (motion == StyleMotion.OFF) 0 else 800
+    val highlight by animateColorAsState(Color(target.highlight), tween(fadeMs), label = "tvPfH")
+    val soft by animateColorAsState(Color(target.soft), tween(fadeMs), label = "tvPfS")
+    val vivid by animateColorAsState(Color(target.vivid), tween(fadeMs), label = "tvPfV")
+    val deepGlow by animateColorAsState(Color(target.deepGlow), tween(fadeMs), label = "tvPfD")
+    val floor by animateColorAsState(Color(target.floor), tween(fadeMs), label = "tvPfF")
+    val animatedPalette = PixelfallPalette(
+        highlight = highlight.toArgb(),
+        soft = soft.toArgb(),
+        vivid = vivid.toArgb(),
+        deepGlow = deepGlow.toArgb(),
+        floor = floor.toArgb(),
+    )
+    PixelfallSurface(
+        palette = animatedPalette,
+        layout = layout,
+        motion = motion,
+        intensity = StyleIntensity.MEDIUM,
+        running = running,
+        playing = playing,
+        modifier = modifier,
+    )
 }
 
 /**

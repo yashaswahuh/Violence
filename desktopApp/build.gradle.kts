@@ -12,13 +12,13 @@ val appVersion: String = (providers.gradleProperty("violence.version").orNull
     ?: (rootProject.extra["violenceVersionName"] as? String))
     ?.removePrefix("v")
     ?.takeIf { it.isNotBlank() }
-    ?: "0.9.5"
+    ?: "1.0.0"
 
 /** Which platform this build is *for*, which is the host unless told otherwise. */
 val hostIsWindows = System.getProperty("os.name").contains("Windows", ignoreCase = true)
 val hostIsLinux = System.getProperty("os.name").contains("Linux", ignoreCase = true)
 val hostIsMac = System.getProperty("os.name").contains("Mac", ignoreCase = true)
-val targetOs: String = (providers.gradleProperty("violence.target").orNull ?: providers.gradleProperty("violence.target").orNull ?: when {
+val targetOs: String = (providers.gradleProperty("violence.target").orNull ?: when {
     hostIsWindows -> "windows"
     hostIsLinux -> "linux"
     hostIsMac -> "macos"
@@ -31,8 +31,8 @@ val isArm64 = hostArch == "aarch64" || hostArch == "arm64"
 // Windows installer metadata requires MAJOR.MINOR.BUILD even though the app's public version is
 // intentionally displayed without a patch number (1.7 rather than 1.7.0).
 // The build number is the desktop version code; it also keeps "-beta1" out of the numeric installer version.
-val desktopVersionCode = 29
-val semverNumbers = Regex("""\d+(\.\d+)*""").find(appVersion)?.value ?: "0.9.5"
+val desktopVersionCode = (rootProject.extra.takeIf { it.has("violenceVersionCode") }?.get("violenceVersionCode") as? Int) ?: 40
+val semverNumbers = Regex("""\d+(\.\d+)*""").find(appVersion)?.value ?: "1.0.0"
 val versionParts = semverNumbers.split('.').filter { it.isNotEmpty() }
 val majorPart = versionParts.getOrNull(0) ?: "0"
 val minorPart = versionParts.getOrNull(1) ?: "9"
@@ -181,6 +181,9 @@ val analysisNativeDir = layout.buildDirectory.dir("native/$targetOs")
 /** The tiny Windows frame bridge is independent of the optional analyser and SMTC libraries. */
 val windowNativeDir = layout.buildDirectory.dir("native-window/$targetOs")
 
+/** Rust audio DSP native library built from native/rust/violence_rust. */
+val rustNativeDir = layout.buildDirectory.dir("native-rust/$targetOs")
+
 /**
  * Whether this build is producing the analyser for a platform that is not the one running the
  * build.
@@ -242,6 +245,7 @@ val buildAnalysisNative by tasks.registering {
     val cmakeSource = project.file("native")
     val outputDir = analysisNativeDir.get().asFile
     val crossing = crossBuildingForWindows
+    val crossUnsupported = (targetOs == "linux" && !hostIsLinux) || (targetOs == "macos" && !hostIsMac)
     val toolchain = project.file("native/mingw-w64.cmake")
     inputs.dir(rootProject.file("native/analyzer"))
     inputs.dir(rootProject.file("app/src/main/cpp/jni"))
@@ -249,23 +253,42 @@ val buildAnalysisNative by tasks.registering {
     inputs.property("target", targetOs)
     outputs.dir(outputDir)
     onlyIf {
+        if (crossUnsupported) {
+            logger.lifecycle(
+                "buildAnalysisNative: skipping cross-compile to $targetOs from non-matching host — " +
+                    "building without the Automix analyser.",
+            )
+            return@onlyIf false
+        }
         val cmake = findOnPath("cmake")
         if (cmake == null) {
             logger.lifecycle(
                 "no usable cmake — building without the Automix analyser. If cmake is installed, " +
                     "a Gradle daemon started before it was on PATH may be in use: ./gradlew --stop",
             )
+            return@onlyIf false
         }
-        val compilerName = if (crossing) "x86_64-w64-mingw32-g++" else "g++"
-        val compiler = targetOs != "windows" || findOnPath(compilerName) != null
-        val ninja = targetOs != "windows" || findOnPath("ninja") != null
-        if (cmake != null && (!compiler || !ninja)) {
-            logger.lifecycle(
-                "$compilerName or Ninja not found — the Windows build will have no Automix analyser. " +
-                    "Install a MinGW C++ compiler and Ninja, then rebuild.",
-            )
+        if (targetOs == "windows") {
+            val compilerName = if (crossing) "x86_64-w64-mingw32-g++" else "g++"
+            val compiler = findOnPath(compilerName) != null
+            val ninja = findOnPath("ninja") != null
+            if (!compiler || !ninja) {
+                logger.lifecycle(
+                    "$compilerName or Ninja not found — the Windows build will have no Automix analyser. " +
+                        "Install a MinGW C++ compiler and Ninja, then rebuild.",
+                )
+                return@onlyIf false
+            }
+        } else {
+            val hasCompiler = listOf("c++", "g++", "clang++").any { findOnPath(it) != null }
+            if (!hasCompiler) {
+                logger.lifecycle(
+                    "no C++ compiler (c++, g++, clang++) found — the $targetOs build will have no Automix analyser.",
+                )
+                return@onlyIf false
+            }
         }
-        cmake != null && compiler && ninja
+        true
     }
     doLast {
         val javaHome = System.getProperty("java.home")
@@ -367,14 +390,64 @@ val buildWindowNative by tasks.registering {
     }
 }
 
+/**
+ * Compiles native/rust/violence_rust for the desktop target into build/native-rust/<targetOs>.
+ * Falls back cleanly when cargo is absent so builds without a Rust toolchain still succeed
+ * using the Kotlin reference DSP paths.
+ */
+val buildRustDesktop by tasks.registering {
+    val crateDir = rootProject.file("native/rust/violence_rust")
+    val outputDir = rustNativeDir.get().asFile
+    val crossingTarget = (targetOs == "windows" && !hostIsWindows) ||
+        (targetOs == "linux" && !hostIsLinux) ||
+        (targetOs == "macos" && !hostIsMac)
+    val libFileName = when (targetOs) {
+        "windows" -> "violence_rust.dll"
+        "macos" -> "libviolence_rust.dylib"
+        else -> "libviolence_rust.so"
+    }
+    inputs.file(crateDir.resolve("Cargo.toml"))
+    inputs.dir(crateDir.resolve("src"))
+    inputs.property("target", targetOs)
+    inputs.property("arch", hostArch)
+    outputs.dir(outputDir)
+    onlyIf {
+        val cargo = findOnPath("cargo")
+        if (cargo == null) {
+            logger.lifecycle("buildRustDesktop: cargo not found — desktop will use Kotlin fallback DSP.")
+            return@onlyIf false
+        }
+        if (crossingTarget) {
+            logger.lifecycle("buildRustDesktop: skipping cross-compile to $targetOs — desktop will use Kotlin fallback DSP.")
+            return@onlyIf false
+        }
+        true
+    }
+    doLast {
+        val cargo = findOnPath("cargo") ?: error("cargo disappeared while building Rust audio DSP")
+        providers.exec {
+            workingDir(crateDir)
+            commandLine(cargo.absolutePath, "build", "--release")
+        }.result.get().assertNormalExitValue()
+        val built = crateDir.resolve("target/release/$libFileName")
+        check(built.isFile) { "buildRustDesktop: expected $built after cargo build --release" }
+        outputDir.mkdirs()
+        built.copyTo(File(outputDir, libFileName), overwrite = true)
+    }
+}
+
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(buildAnalysisNative, buildWindowNative)
+    dependsOn(buildAnalysisNative, buildWindowNative, buildRustDesktop)
     from(analysisNativeDir) {
         include("*.so", "*.dll", "*.dylib")
         into("native")
     }
     from(windowNativeDir) {
         include("*.dll")
+        into("native")
+    }
+    from(rustNativeDir) {
+        include("*.so", "*.dll", "*.dylib")
         into("native")
     }
     // The Automix models, taken from the Android module rather than copied into this one.
@@ -393,6 +466,38 @@ tasks.named<Jar>("jar") {
     from(kotlinClasses.flatMap { it.destinationDirectory })
 }
 
+val composeMainClass = "com.music.violence.desktop.MainKt"
+
+val desktopJvmArgs: List<String> = buildList {
+    addAll(
+        listOf(
+            "-Xms32m",
+            "-Xmx256m",
+            "-XX:+UseG1GC",
+            "-XX:G1PeriodicGCInterval=10000",
+            "-XX:G1PeriodicGCSystemLoadThreshold=0",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=25",
+            "-XX:MaxMetaspaceSize=112m",
+            "-XX:ReservedCodeCacheSize=64m",
+            "-XX:SoftRefLRUPolicyMSPerMB=25",
+            "-XX:+UseStringDeduplication",
+            "-Dviolence.version=$appVersion",
+            "-Dviolence.version.code=$desktopVersionCode",
+        ),
+    )
+    if (updateInfoUrl.isNotBlank()) add("-Dviolence.update.url=$updateInfoUrl")
+    if (desktopModuleIndexUrl.isNotBlank()) add("-Dviolence.module.index=$desktopModuleIndexUrl")
+    if (lastfmApiKey.isNotBlank() && lastfmSecret.isNotBlank()) {
+        add("-Dviolence.lastfm.key=$lastfmApiKey")
+        add("-Dviolence.lastfm.secret=$lastfmSecret")
+    }
+    if (listenTogetherServer.isNotBlank()) {
+        add("-Dviolence.jam.server=$listenTogetherServer")
+        add("-Dviolence.listentogether.server=$listenTogetherServer")
+    }
+}
+
 /** A Windows build that can be assembled here, since an installer cannot be. */
 val windowsPortableDir = layout.buildDirectory.dir("windows-portable")
 
@@ -406,14 +511,15 @@ val windowsPortableAssemble by tasks.registering {
     val version = appVersion
     val moduleIndex = desktopModuleIndexUrl
     val lastfmKey = lastfmApiKey
-    val lastfmSharedSecret = lastfmSecret
     val mainClass = composeMainClass
+    val batJvmArgs = desktopJvmArgs
     // Declared, not implied.
     inputs.file(appJar)
     inputs.files(runtime)
     inputs.property("version", version)
     inputs.property("moduleIndex", moduleIndex)
     inputs.property("lastfm", lastfmKey.isNotBlank())
+    inputs.property("jvmArgs", batJvmArgs)
     inputs.property("mainClass", mainClass)
     outputs.dir(stage)
     doLast {
@@ -430,7 +536,7 @@ val windowsPortableAssemble by tasks.registering {
             artifact.file.copyTo(File(lib, name), overwrite = true)
         }
         appJar.get().asFile.copyTo(File(lib, "violence-app.jar"), overwrite = true)
-        pruneForeignNativesFromJars(lib)
+        pruneForeignNativesFromJars(lib, target = "windows", arm64 = false)
 
         // `lib\*` rather than a spelled-out classpath: the wildcard is what keeps this working when
         // a dependency is added, and the JVM is what expands it.
@@ -442,13 +548,7 @@ val windowsPortableAssemble by tasks.registering {
                 appendLine("set \"HERE=%~dp0\"")
                 appendLine("set \"RUNNER=java\"")
                 appendLine("if defined JAVA_HOME set \"RUNNER=%JAVA_HOME%\\bin\\java\"")
-                append("\"%RUNNER%\" -Xmx512m -XX:+UseG1GC -XX:G1PeriodicGCInterval=20000 -XX:G1PeriodicGCSystemLoadThreshold=0 -Dviolence.version=$version -Dviolence.version.code=$desktopVersionCode")
-                if (updateInfoUrl.isNotBlank()) append(" -Dviolence.update.url=$updateInfoUrl")
-                if (moduleIndex.isNotBlank()) append(" -Dviolence.module.index=$moduleIndex -Dviolence.module.index=$moduleIndex")
-                if (lastfmKey.isNotBlank() && lastfmSharedSecret.isNotBlank()) {
-                    append(" -Dviolence.lastfm.key=$lastfmKey -Dviolence.lastfm.key=$lastfmKey -Dviolence.lastfm.secret=$lastfmSharedSecret -Dviolence.lastfm.secret=$lastfmSharedSecret")
-                }
-                appendLine(" -cp \"%HERE%lib\\*\" $mainClass %*")
+                appendLine("\"%RUNNER%\" ${batJvmArgs.joinToString(" ")} -cp \"%HERE%lib\\*\" $mainClass %*")
                 appendLine("endlocal")
             },
         )
@@ -502,39 +602,13 @@ val windowsPortable by tasks.registering(Zip::class) {
     doLast { logger.lifecycle("windowsPortable: ${archiveFile.get().asFile.absolutePath}") }
 }
 
-val composeMainClass = "com.music.violence.desktop.MainKt"
-
 compose.desktop {
     application {
         javaHome = javaToolchains.launcherFor(java.toolchain).map {
             it.metadata.installationPath.asFile.absolutePath
         }.get()
         mainClass = composeMainClass
-        jvmArgs("-Xmx512m")
-        jvmArgs("-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=20000", "-XX:G1PeriodicGCSystemLoadThreshold=0")
-        jvmArgs("-Dviolence.version=$appVersion")
-        jvmArgs("-Dviolence.version.code=$desktopVersionCode")
-        if (updateInfoUrl.isNotBlank()) {
-            jvmArgs("-Dviolence.update.url=$updateInfoUrl")
-        }
-        if (desktopModuleIndexUrl.isNotBlank()) {
-            jvmArgs("-Dviolence.module.index=$desktopModuleIndexUrl", "-Dviolence.module.index=$desktopModuleIndexUrl")
-        }
-        if (lastfmApiKey.isNotBlank() && lastfmSecret.isNotBlank()) {
-            jvmArgs(
-                "-Dviolence.lastfm.key=$lastfmApiKey",
-                "-Dviolence.lastfm.key=$lastfmApiKey",
-                "-Dviolence.lastfm.secret=$lastfmSecret",
-                "-Dviolence.lastfm.secret=$lastfmSecret",
-            )
-        }
-        if (listenTogetherServer.isNotBlank()) {
-            jvmArgs("-Dviolence.jam.server=$listenTogetherServer")
-            jvmArgs(
-                "-Dviolence.listentogether.server=$listenTogetherServer",
-                "-Dviolence.listentogether.server=$listenTogetherServer",
-            )
-        }
+        jvmArgs(*desktopJvmArgs.toTypedArray())
 
         buildTypes.release.proguard {
             isEnabled.set(false)
@@ -618,18 +692,62 @@ compose.desktop {
 }
 
 
-fun pruneForeignNativesFromJars(jarDir: File) {
+fun pruneForeignNativesFromJars(
+    jarDir: File,
+    target: String = targetOs,
+    arm64: Boolean = isArm64,
+) {
     if (!jarDir.isDirectory) return
-    val foreignPattern = Regex(""".*\.(so|dylib|jnilib|a)$|.*[/\\]dSYM[/\\].*|.*\.dylib\.ya?ml$""")
+    val debugOrStaticPattern = Regex(""".*[/\\]dSYM[/\\].*|.*\.(a|srvpgm)$|.*\.dylib\.ya?ml$""")
+    val unusedFfmpegPattern = Regex(
+        """^org/bytedeco/ffmpeg/[^/]+/(?:lib)?(avfilter|jniavfilter|avdevice|jniavdevice|postproc|jnipostproc)(?:[.-]\d+)?\.(dll|so(?:\.\d+)*|dylib)$|^org/bytedeco/ffmpeg/[^/]+/(ffmpeg|ffprobe)(?:\.exe)?$""",
+    )
+    val windowsBinPattern = Regex(""".*\.(dll|exe)$""", RegexOption.IGNORE_CASE)
+    val linuxBinPattern = Regex(""".*\.so(?:\.\d+)*$""")
+    val macBinPattern = Regex(""".*\.(dylib|jnilib)$""")
+    val unusedWinArchPattern = Regex(""".*(Windows/(aarch64|x86|armv7)/|win32-(aarch64|x86)/|aarch64-Windows10-clang/).*""")
+    val nonLinuxOsPathPattern = Regex(
+        """^.*[/\\](?:freebsd|openbsd|netbsd|sunos|aix|dragonfly|android|darwin|osx|mac|macos|macosx|win32|windows)[^/\\]*[/\\].*$""",
+        RegexOption.IGNORE_CASE,
+    )
+    val linuxWrongArchPattern = if (arm64) {
+        Regex(""".*(?:^|[/\\_-])(?:x86_64|x86-64|amd64|x64|i386|i686|ppc64|s390x|riscv64|loongarch64|mips|x86)(?:[/\\._-]|$).*""", RegexOption.IGNORE_CASE)
+    } else {
+        Regex(""".*(?:^|[/\\_-])(?:aarch64|arm64|armv7|armhf|armel|i386|i686|ppc64|s390x|riscv64|loongarch64|mips|x86(?![_-]?64))(?:[/\\._-]|$).*""", RegexOption.IGNORE_CASE)
+    }
+    val macWrongArchPattern = if (arm64) {
+        Regex(""".*(?:osx-x86_64|darwin-x86-64|Mac/x86_64|x86_64-MacOSX).*""")
+    } else {
+        Regex(""".*(?:osx-arm64|darwin-aarch64|Mac/aarch64|aarch64-MacOSX).*""")
+    }
+    fun shouldDrop(name: String): Boolean {
+        if (debugOrStaticPattern.matches(name)) return true
+        if (unusedFfmpegPattern.matches(name)) return true
+        return when (target) {
+            "windows" -> {
+                unusedWinArchPattern.matches(name) ||
+                    ((linuxBinPattern.matches(name) || macBinPattern.matches(name)) &&
+                        !name.contains("win", ignoreCase = true) &&
+                        !name.contains("windows", ignoreCase = true))
+            }
+            "linux" -> {
+                windowsBinPattern.matches(name) ||
+                    macBinPattern.matches(name) ||
+                    (linuxBinPattern.matches(name) &&
+                        (nonLinuxOsPathPattern.matches(name) || linuxWrongArchPattern.matches(name)))
+            }
+            "macos" -> {
+                windowsBinPattern.matches(name) ||
+                    linuxBinPattern.matches(name) ||
+                    (macBinPattern.matches(name) && macWrongArchPattern.matches(name))
+            }
+            else -> false
+        }
+    }
     val jarFiles = jarDir.listFiles { f: File -> f.extension == "jar" } ?: return
     for (jar in jarFiles) {
         val hasForeign = ZipFile(jar).use { zip: ZipFile ->
-            zip.entries().asSequence().any { entry: ZipEntry ->
-                val name = entry.name
-                foreignPattern.matches(name) &&
-                    !name.contains("win", ignoreCase = true) &&
-                    !name.contains("windows", ignoreCase = true)
-            }
+            zip.entries().asSequence().any { entry: ZipEntry -> shouldDrop(entry.name) }
         }
         if (hasForeign) {
             val tempFile = File(jar.parentFile, "${jar.name}.tmp")
@@ -639,11 +757,7 @@ fun pruneForeignNativesFromJars(jarDir: File) {
                     val entries = zipIn.entries()
                     while (entries.hasMoreElements()) {
                         val entry = entries.nextElement()
-                        val name = entry.name
-                        if (foreignPattern.matches(name) &&
-                            !name.contains("win", ignoreCase = true) &&
-                            !name.contains("windows", ignoreCase = true)
-                        ) {
+                        if (shouldDrop(entry.name)) {
                             removed++
                             continue
                         }
@@ -664,12 +778,86 @@ fun pruneForeignNativesFromJars(jarDir: File) {
     }
 }
 
+/**
+ * Strips unreferenced icon classes from material-icons-extended-desktop-*.jar by scanning the
+ * bytecode of all sibling JARs in [jarDir] for `androidx/compose/material/icons/...` references.
+ */
+fun pruneUnusedMaterialIcons(jarDir: File) {
+    if (!jarDir.isDirectory) return
+    val jarFiles = jarDir.listFiles { f: File -> f.extension == "jar" } ?: return
+    val iconsJar = jarFiles.firstOrNull { it.name.startsWith("material-icons-extended") } ?: return
+    val iconRefRegex = Regex("""androidx/compose/material/icons/[A-Za-z0-9_/$]+""")
+    val referenced = HashSet<String>()
+    for (jar in jarFiles) {
+        if (jar == iconsJar) continue
+        ZipFile(jar).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (!entry.name.endsWith(".class")) continue
+                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                val text = String(bytes, Charsets.ISO_8859_1)
+                for (m in iconRefRegex.findAll(text)) {
+                    referenced.add(m.value)
+                }
+            }
+        }
+    }
+    if (referenced.size < 10) {
+        logger.lifecycle("pruneUnusedMaterialIcons: skipped (only ${referenced.size} icon references found)")
+        return
+    }
+    val iconStyleDir = Regex("""^androidx/compose/material/icons/(filled|outlined|rounded|sharp|twotone|automirrored)/.+\.class$""")
+    val beforeSize = iconsJar.length()
+    val tempFile = File(iconsJar.parentFile, "${iconsJar.name}.tmp")
+    var kept = 0
+    var dropped = 0
+    ZipFile(iconsJar).use { zipIn ->
+        ZipOutputStream(FileOutputStream(tempFile)).use { zipOut ->
+            val entries = zipIn.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                val name = entry.name
+                if (iconStyleDir.matches(name)) {
+                    val internal = name.removeSuffix(".class")
+                    val owner = internal.substringBefore('$')
+                    if (internal !in referenced && owner !in referenced) {
+                        dropped++
+                        continue
+                    }
+                    kept++
+                }
+                val newEntry = ZipEntry(name)
+                zipOut.putNextEntry(newEntry)
+                zipIn.getInputStream(entry).use { it.copyTo(zipOut) }
+                zipOut.closeEntry()
+            }
+        }
+    }
+    if (dropped > 0 && kept > 0) {
+        tempFile.copyTo(iconsJar, overwrite = true)
+        val savedMb = (beforeSize - iconsJar.length()) / (1024.0 * 1024.0)
+        logger.lifecycle(
+            "pruneUnusedMaterialIcons: kept $kept icon classes, stripped $dropped unused (saved ${"%.2f".format(savedMb)} MB)",
+        )
+    }
+    tempFile.delete()
+}
+
 tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+    val variant = if (name == "createReleaseDistributable") "main-release" else "main"
+    val appSubDir = when (targetOs) {
+        "windows" -> "Violence/app"
+        "macos" -> "Violence.app/Contents/app"
+        else -> "Violence/lib/app"
+    }
+    val appDirProvider = layout.buildDirectory.dir("compose/binaries/$variant/app/$appSubDir")
     doLast {
-        val appDir = layout.buildDirectory.dir("compose/binaries/main/app/Violence/app").get().asFile
+        val appDir = appDirProvider.get().asFile
         if (appDir.isDirectory) {
-            logger.lifecycle("createDistributable: stripping foreign non-Windows binaries from packaged JARs...")
+            logger.lifecycle("$name: stripping foreign non-$targetOs binaries and unused material icons...")
             pruneForeignNativesFromJars(appDir)
+            pruneUnusedMaterialIcons(appDir)
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.music.violence.ui.screens
 
+import com.music.violence.ui.eglass.GlassToastType
+import com.music.violence.ui.eglass.AppToast
 import com.music.violence.ui.components.IosSwitch
 import com.music.violence.ui.components.GlassAlertDialog
 import android.widget.Toast
@@ -24,11 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import com.music.violence.ui.eglass.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.music.violence.ui.eglass.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.violence.R
+import com.music.violence.data.friends.FriendsOnline
 import com.music.violence.data.profile.AvatarCatalog
 import com.music.violence.data.profile.FriendCard
 import com.music.violence.data.profile.Friends
@@ -113,7 +116,7 @@ fun ProfileScreen(
                 if (ProfileManager.setPhoto(context, uri)) {
                     photoStamp++
                 } else {
-                    Toast.makeText(context, R.string.profile_photo_failed, Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, R.string.profile_photo_failed, Toast.LENGTH_SHORT, type = GlassToastType.Error)
                 }
             }
         }
@@ -285,7 +288,7 @@ fun ProfileScreen(
                             Modifier.clickable {
                                 when (ProfileManager.save(name, avatarId, color)) {
                                     is ProfileRepository.SaveResult.Saved -> {
-                                        Toast.makeText(context, R.string.profile_saved, Toast.LENGTH_SHORT).show()
+                                        AppToast.show(context, R.string.profile_saved, Toast.LENGTH_SHORT, type = GlassToastType.Success)
                                         onClose()
                                     }
                                     is ProfileRepository.SaveResult.InvalidName -> Unit
@@ -348,7 +351,11 @@ fun ProfileScreen(
 
         if (saved != null) {
             SettingsGroup {
-                DestructiveRow(label = stringResource(R.string.profile_delete)) { confirmDelete = true }
+                // Slid here, then still asked about: deleting cannot be undone.
+                DestructiveRow(
+                    label = stringResource(R.string.profile_delete),
+                    slideLabel = stringResource(R.string.eg_slide_delete_profile),
+                ) { confirmDelete = true }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -368,7 +375,7 @@ fun ProfileScreen(
                     confirmDelete = false
                     ProfileManager.deleteProfile()
                     photoStamp++
-                    Toast.makeText(context, R.string.profile_deleted, Toast.LENGTH_SHORT).show()
+                    AppToast.show(context, R.string.profile_deleted, Toast.LENGTH_SHORT, type = GlassToastType.Success)
                     onClose()
                 }) { Text(stringResource(R.string.delete)) }
             },
@@ -384,7 +391,8 @@ private const val MAX_TYPED = 60
 
 /**
  * The friends list: rename, remove, clear, and add one from a pasted profile link after a
- * confirmation. Everything stays on this device.
+ * confirmation. Everything stays on this device unless the user turns on online friends, which
+ * adds requests, what friends are playing and Jam invitations.
  */
 @Composable
 fun FriendsScreen(
@@ -401,6 +409,8 @@ fun FriendsScreen(
     val context = LocalContext.current
     val friends by ProfileManager.friends.collectAsStateWithLifecycle()
     val sorted = remember(friends) { Friends.sorted(friends) }
+    val online by FriendsOnline.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     var showPaste by remember { mutableStateOf(false) }
     var candidate by remember { mutableStateOf<ProfileCard?>(null) }
@@ -415,7 +425,19 @@ fun FriendsScreen(
     ) {
         SettingsPageTitle(stringResource(R.string.friends_title))
 
-        SettingsGroup(topSpacing = 0.dp, footer = stringResource(R.string.friends_footer)) {
+        online.problem?.takeIf { online.enabled }?.let { problem ->
+            Text(
+                text = stringResource(friendsErrorText(problem)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+            )
+        }
+
+        SettingsGroup(
+            topSpacing = 0.dp,
+            footer = if (online.enabled) null else stringResource(R.string.friends_footer),
+        ) {
             SettingsRow(
                 icon = SfIcons.Add,
                 title = stringResource(R.string.friends_paste),
@@ -462,6 +484,12 @@ fun FriendsScreen(
             ShareSheet(item = ShareItem.ProfileItem(myCard), onDismiss = { showMyQr = false }, startWithQr = true)
         }
 
+        if (online.enabled) {
+            OnlineRequests(online, sorted)
+        } else if (FriendsOnline.AVAILABLE) {
+            OnlineFriendsOffer()
+        }
+
         if (sorted.isEmpty()) {
             Text(
                 text = stringResource(R.string.friends_empty),
@@ -498,14 +526,19 @@ fun FriendsScreen(
                                     maxLines = 1,
                                 )
                             }
+                            if (online.enabled) FriendOnlineLine(online, friend.id)
                         }
                     }
                 }
             }
             SettingsGroup {
-                DestructiveRow(label = stringResource(R.string.friends_clear)) { confirmClear = true }
+                DestructiveRow(
+                    label = stringResource(R.string.friends_clear),
+                    slideLabel = stringResource(R.string.eg_slide_clear_friends),
+                ) { confirmClear = true }
             }
         }
+        if (online.enabled) OnlineFriendsSettings(online)
         Spacer(Modifier.height(24.dp))
     }
 
@@ -543,8 +576,9 @@ fun FriendsScreen(
                         placeholder = stringResource(R.string.friends_nickname_hint),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     )
+                    if (online.enabled) FriendOnlineActions(online, friend) { editing = null }
                     TextButton(onClick = {
-                        ProfileManager.removeFriend(friend.id)
+                        scope.removeFriend(context, online, friend.id)
                         editing = null
                     }) { Text(stringResource(R.string.friends_remove), color = MaterialTheme.colorScheme.error) }
                 }
@@ -568,12 +602,13 @@ fun FriendsScreen(
         GlassAlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.friends_clear_title)) },
-            text = { Text(stringResource(R.string.friends_clear_body)) },
+            text = {
+                Text(stringResource(if (online.enabled) R.string.friends_online_clear_body else R.string.friends_clear_body))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
-                    ProfileManager.clearFriends()
-                    Toast.makeText(context, R.string.friends_cleared, Toast.LENGTH_SHORT).show()
+                    scope.launch { clearAllFriends(context) }
                 }) { Text(stringResource(R.string.clear)) }
             },
             dismissButton = {
@@ -676,6 +711,8 @@ fun AddFriendDialog(card: ProfileCard, onFinished: () -> Unit, onCancel: () -> U
     // friend, offer the other half straight away: your own card, to be scanned or tapped.
     var offerBack by rememberSaveable { mutableStateOf(false) }
     var showingCard by rememberSaveable { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val me by ProfileManager.profile.collectAsStateWithLifecycle()
     val myCard = me?.toCard()
     if (offerBack && myCard != null) {
@@ -705,7 +742,7 @@ fun AddFriendDialog(card: ProfileCard, onFinished: () -> Unit, onCancel: () -> U
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = !sending, onClick = {
                 val result = ProfileManager.addFriend(card)
                 val message = when (result) {
                     is Friends.AddResult.Added -> context.getString(R.string.friends_added, card.displayName)
@@ -713,8 +750,19 @@ fun AddFriendDialog(card: ProfileCard, onFinished: () -> Unit, onCancel: () -> U
                     Friends.AddResult.IsYou -> context.getString(R.string.friends_is_you)
                     Friends.AddResult.ListFull -> context.getString(R.string.friends_full)
                 }
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                if (result is Friends.AddResult.Added && myCard != null) offerBack = true else onFinished()
+                val listed = result is Friends.AddResult.Added || result is Friends.AddResult.Updated
+                if (listed && FriendsOnline.state.value.enabled) {
+                    // Online, the other half is a request. Only if it could not be delivered is
+                    // there still a card to show back.
+                    sending = true
+                    scope.launch {
+                        val delivered = sendFriendRequest(context, card)
+                        if (!delivered && result is Friends.AddResult.Added && myCard != null) offerBack = true else onFinished()
+                    }
+                } else {
+                    AppToast.show(context, message, Toast.LENGTH_SHORT)
+                    if (result is Friends.AddResult.Added && myCard != null) offerBack = true else onFinished()
+                }
             }) { Text(stringResource(R.string.friends_add_confirm)) }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },

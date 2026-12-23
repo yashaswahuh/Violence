@@ -31,7 +31,38 @@ fun DesktopViolenceBackground(
     style: StyleState,
     tokens: AccentTokens,
     modifier: Modifier = Modifier,
+    pixelfall: ViolencePixelfall? = null,
 ) {
+    if (pixelfall != null && !style.reduceTransparency) {
+        PixelfallSurface(
+            palette = pixelfall.palette,
+            layout = PixelfallLayout.PAGE,
+            motion = pixelfall.motion,
+            intensity = pixelfall.intensity,
+            running = pixelfall.running,
+            playing = pixelfall.playing,
+            modifier = modifier.fillMaxSize(),
+        )
+        return
+    }
+    if (pixelfall != null) {
+        val toned = remember(pixelfall.palette) { PixelfallColors.tone(pixelfall.palette, PixelfallLayout.PAGE) }
+        Box(
+            modifier
+                .fillMaxSize()
+                .drawBehind {
+                    drawRect(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(toned.deepGlow),
+                                Color(toned.floor),
+                            ),
+                        ),
+                    )
+                },
+        )
+        return
+    }
     if (!style.enabled || style.background == StyleBackground.OFF) return
 
     val motion = style.effectiveMotion
@@ -63,13 +94,24 @@ fun DesktopViolenceBackground(
         )
     }
 
+    val frameSink = LocalPixelfallFrameSink.current
+    val lastNotified = remember { LongArray(1) { Long.MIN_VALUE } }
+
     Box(
         modifier
             .fillMaxSize()
             .drawBehind {
-                val seconds = if (running) time.value / 1.0e9 else 0.0
+                val timeNanos = if (running) time.value else 0L
+                val seconds = timeNanos / 1.0e9
                 if (size.width < 1f || size.height < 1f) return@drawBehind
                 drawDesktopGlow(config, seconds, blobs, brushes)
+                if (frameSink != null) {
+                    val sig = timeNanos xor (glow.toLong() shl 32)
+                    if (lastNotified[0] != sig) {
+                        lastNotified[0] = sig
+                        frameSink()
+                    }
+                }
             },
     )
 }

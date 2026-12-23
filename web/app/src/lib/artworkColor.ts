@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AccentMath, type RGB } from '@/styles/violenceStyle';
 import { artworkAtPixels } from './artwork';
 
 export interface ArtworkColor {
@@ -8,31 +9,11 @@ export interface ArtworkColor {
   dark: boolean;
   /** The vibrant accent colour extracted from the artwork (hex #RRGGBB). */
   accentHex?: string;
+  /** Up to 8 prominent distinct swatches extracted from the artwork (hex #RRGGBB). */
+  swatchesHex?: string[];
 }
 
 const cache = new Map<string, ArtworkColor>();
-
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  const rf = r / 255;
-  const gf = g / 255;
-  const bf = b / 255;
-  const max = Math.max(rf, gf, bf);
-  const min = Math.min(rf, gf, bf);
-  const d = max - min;
-  const l = (max + min) / 2;
-  if (d === 0) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  let h = 0;
-  if (max === rf) {
-    h = 60 * (((gf - bf) / d) % 6);
-  } else if (max === gf) {
-    h = 60 * ((bf - rf) / d + 2);
-  } else {
-    h = 60 * ((rf - gf) / d + 4);
-  }
-  if (h < 0) h += 360;
-  return [h, s, l];
-}
 
 const toHex = (c: number) => c.toString(16).padStart(2, '0');
 
@@ -78,6 +59,7 @@ async function measure(url: string): Promise<ArtworkColor> {
     if (existing) {
       existing.r += r;
       existing.g += g;
+      existing.b += b;
       existing.count++;
     } else {
       buckets.set(key, { r, g, b, count: 1 });
@@ -109,49 +91,61 @@ async function measure(url: string): Promise<ArtworkColor> {
 
   const totalCount = swatches.reduce((sum, s) => sum + s.count, 0) || 1;
 
-  // Filter swatches: reject shadows/near-black, highlights/near-white, low-chroma greys,
-  // and trace artifacts. Purple/magenta (hue 250..315) requires >= 5% presence and real chroma
-  // so accidental purple fringing / noise doesn't hijack the accent.
-  const candidates = swatches.filter((s) => {
-    const [h, sat, lit] = rgbToHsl(s.r, s.g, s.b);
-    const chroma = (Math.max(s.r, s.g, s.b) - Math.min(s.r, s.g, s.b)) / 255;
-    const popRatio = s.count / totalCount;
+  // Filter swatches in perceptual OKLCH: reject shadows/near-black, near-white, dull/achromatic greys,
+  // and trace artifacts. Purple/magenta requires >= 5% presence and real chroma so accidental
+  // fringing or compression noise doesn't hijack the accent.
+  const scoredCandidates = swatches
+    .map((s) => {
+      const rgb: RGB = [s.r, s.g, s.b];
+      const ok = AccentMath.toOklch(rgb);
+      const popRatio = s.count / totalCount;
+      return { s, rgb, ok, popRatio };
+    })
+    .filter(({ rgb, ok, popRatio }) => {
+      if (AccentMath.isDull(rgb)) return false;
+      if (ok.l < 0.22 || ok.l > 0.94) return false;
+      if (ok.c < 0.055) return false;
 
-    if (lit < 0.12 || lit > 0.92) return false;
-    if (chroma < 0.08 || sat < 0.15) return false;
-
-    const isPurpleOrMagenta = h >= 250 && h <= 315;
-    if (isPurpleOrMagenta) {
-      return popRatio >= 0.05 && chroma >= 0.18;
-    }
-    return popRatio >= 0.015;
-  });
+      const isPurpleOrMagenta = ok.h >= 290 && ok.h <= 345;
+      if (isPurpleOrMagenta) {
+        return popRatio >= 0.05 && ok.c >= 0.09;
+      }
+      return popRatio >= 0.015;
+    })
+    .map((entry) => ({
+      ...entry,
+      score: entry.ok.c * Math.pow(entry.popRatio, 0.65),
+    }))
+    .sort((a, b) => b.score - a.score);
 
   const dominant = swatches.length > 0
     ? swatches.reduce((max, s) => (s.count > max.count ? s : max), swatches[0]!)
     : undefined;
 
-  const bestSwatch = candidates.length > 0
-    ? candidates.reduce((best, s) => {
-        const [, sat] = rgbToHsl(s.r, s.g, s.b);
-        const chroma = (Math.max(s.r, s.g, s.b) - Math.min(s.r, s.g, s.b)) / 255;
-        const popRatio = s.count / totalCount;
-        const score = (chroma * 0.65 + sat * 0.35) * Math.pow(popRatio, 0.75);
-
-        const bestChroma = (Math.max(best.r, best.g, best.b) - Math.min(best.r, best.g, best.b)) / 255;
-        const [, bestSat] = rgbToHsl(best.r, best.g, best.b);
-        const bestPopRatio = best.count / totalCount;
-        const bestScore = (bestChroma * 0.65 + bestSat * 0.35) * Math.pow(bestPopRatio, 0.75);
-
-        return score > bestScore ? s : best;
-      }, candidates[0]!)
-    : dominant;
+  const bestSwatch = scoredCandidates[0]?.s ?? dominant;
 
   const accentHex = bestSwatch
     ? `#${toHex(bestSwatch.r)}${toHex(bestSwatch.g)}${toHex(bestSwatch.b)}`
     : undefined;
 
-  return { background, dark, accentHex };
+  const pool = scoredCandidates.length > 0
+    ? scoredCandidates.map((c) => c.s)
+    : [...swatches].sort((a, b) => b.count - a.count);
+
+  const distinctSwatches: RGB[] = [];
+  for (const item of pool) {
+    const rgb: RGB = [item.r, item.g, item.b];
+    if (distinctSwatches.some((existing) => AccentMath.isNegligibleChange(existing, rgb))) continue;
+    distinctSwatches.push(rgb);
+    if (distinctSwatches.length >= 8) break;
+  }
+
+  const distinctHex = distinctSwatches.map(([r, g, b]) => `#${toHex(r)}${toHex(g)}${toHex(b)}`);
+  const swatchesHex = accentHex
+    ? [accentHex, ...distinctHex.filter((h) => h !== accentHex)].slice(0, 8)
+    : distinctHex;
+
+  return { background, dark, accentHex, swatchesHex };
 }
 
 export function useArtworkColor(url: string | null | undefined): ArtworkColor | null {

@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
@@ -35,7 +36,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.violence.data.settings.AppFont
 import com.music.violence.data.settings.AppSettings
 import com.music.violence.ui.theme.ViolenceTheme
-import com.music.violence.ui.theme.rememberArtworkPalette
+import com.music.violence.ui.theme.rememberArtworkRawAccent
+import com.music.violence.ui.theme.rememberArtworkRichSwatches
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -46,10 +48,14 @@ object ViolenceStyleSong {
     /** True while the full player covers the page (the background clock stops). */
     val playerOpen = MutableStateFlow(false)
 
+    /** True while audio is actively playing (used by playback-reactive Pixelfall motion). */
+    val isPlaying = MutableStateFlow(false)
+
     /** Plain value writes; no-ops when unchanged. Safe to call with the style off. */
-    fun report(url: String?, playerOpen: Boolean = false) {
+    fun report(url: String?, playerOpen: Boolean = false, isPlaying: Boolean = false) {
         artworkUrl.value = url
         this.playerOpen.value = playerOpen
+        this.isPlaying.value = isPlaying
     }
 }
 
@@ -109,14 +115,15 @@ fun ViolenceStyledTheme(
     content: @Composable () -> Unit,
 ) {
     val enabled by ViolenceStyleSettings.enabled.collectAsStateWithLifecycle()
+    val pixelfall by ViolenceStyleSettings.pixelfall.collectAsStateWithLifecycle()
     ViolenceTheme(darkTheme = darkTheme, font = font) {
         // The app's whole UI sits in this slot. Turning the style on or off moves it between the plain
         // path and the host; without a movable slot Compose would treat that as a new subtree and drop every
         // remember (open pages, scroll positions, dialogs), so the owner would lose their place on a toggle.
         val current by rememberUpdatedState(content)
         val slot = remember { movableContentOf { current() } }
-        if (enabled) {
-            ViolenceStyleHost(light = !darkTheme) { slot() }
+        if (enabled || pixelfall) {
+            ViolenceStyleHost(styleEnabled = enabled, light = !darkTheme) { slot() }
         } else {
             slot()
         }
@@ -124,10 +131,10 @@ fun ViolenceStyledTheme(
 }
 
 @Composable
-private fun ViolenceStyleHost(light: Boolean, content: @Composable () -> Unit) {
+private fun ViolenceStyleHost(styleEnabled: Boolean, light: Boolean, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val unslop by ViolenceStyleSettings.unslop.collectAsStateWithLifecycle()
-    ViolenceTypographyScope(enabled = true, unslop = unslop) {
+    ViolenceTypographyScope(enabled = styleEnabled, unslop = unslop) {
         val background by ViolenceStyleSettings.background.collectAsStateWithLifecycle()
         val motion by ViolenceStyleSettings.motion.collectAsStateWithLifecycle()
         val intensity by ViolenceStyleSettings.intensity.collectAsStateWithLifecycle()
@@ -136,6 +143,11 @@ private fun ViolenceStyleHost(light: Boolean, content: @Composable () -> Unit) {
         val headingFont by ViolenceStyleSettings.headingFont.collectAsStateWithLifecycle()
         val forcedTransparency by ViolenceStyleSettings.reduceTransparency.collectAsStateWithLifecycle()
         val detailGlow by ViolenceStyleSettings.detailGlow.collectAsStateWithLifecycle()
+        val pixelfall by ViolenceStyleSettings.pixelfall.collectAsStateWithLifecycle()
+        val pixelfallFramedArtwork by ViolenceStyleSettings.pixelfallFramedArtwork.collectAsStateWithLifecycle()
+        val pixelfallTrueColors by ViolenceStyleSettings.pixelfallTrueColors.collectAsStateWithLifecycle()
+        val songPlaying by ViolenceStyleSong.isPlaying.collectAsStateWithLifecycle()
+        val visualsSuspended by com.music.violence.ui.performance.BackgroundVisualsController.isSuspended.collectAsStateWithLifecycle()
         val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
         val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
 
@@ -143,7 +155,7 @@ private fun ViolenceStyleHost(light: Boolean, content: @Composable () -> Unit) {
         val sdk = Build.VERSION.SDK_INT
         val state = remember(
             background, motion, intensity, source, custom, headingFont, forcedTransparency,
-            detailGlow, reduceDynamicBlur, reduceAnimation, signalVersion, unslop,
+            detailGlow, reduceDynamicBlur, reduceAnimation, signalVersion, unslop, pixelfall,
         ) {
             val lite = StyleCapabilityRules.liteReason(
                 sdkInt = sdk,
@@ -154,7 +166,7 @@ private fun ViolenceStyleHost(light: Boolean, content: @Composable () -> Unit) {
                 userReducedTransparency = forcedTransparency,
             )
             StyleState(
-                enabled = true,
+                enabled = styleEnabled,
                 background = background,
                 motion = motion,
                 intensity = intensity,
@@ -170,32 +182,67 @@ private fun ViolenceStyleHost(light: Boolean, content: @Composable () -> Unit) {
                 reduceMotion = reduceAnimation || StyleCapabilityRules.systemReducesMotion(StyleSignals.animatorScale(context)),
                 highContrast = StyleSignals.isHighContrast(context),
                 unslop = unslop,
+                pixelfall = pixelfall,
             )
         }
 
-        val dayTokens = rememberAccentTokens(state)
+        val pixelfallPalette = if (state.pixelfall) {
+            rememberAnimatedPixelfallPalette(rememberPixelfallPalette(state, pixelfallTrueColors), state.reduceMotion)
+        } else {
+            null
+        }
+        val dayTokens = if (pixelfallPalette != null) {
+            remember(pixelfallPalette.vivid) { AccentTokens.from(pixelfallPalette.vivid) }
+        } else {
+            rememberAccentTokens(state)
+        }
+        val pixelfallModel = pixelfallPalette?.let {
+            ViolencePixelfall(
+                palette = it,
+                motion = if (state.reduceMotion) StyleMotion.OFF else state.motion,
+                intensity = state.intensity,
+                running = !visualsSuspended,
+                playing = songPlaying,
+                framedArtwork = pixelfallFramedArtwork,
+            )
+        }
         // In the light version small accent text has to be darker, or it vanishes on the light page.
         val tokens = remember(dayTokens, light) {
             if (light) dayTokens.copy(textAccent = dayTokens.textAccentOnLight) else dayTokens
         }
         val headings = remember(headingFont, unslop) { ViolenceHeadingStyles.build(headingFont.family(), unslop) }
-        val shared = remember(tokens, headings, state.intensity, state.effectiveMotion, light, unslop) {
-            ViolenceSharedStyle(
-                accent = Color(tokens.accent),
-                accentSoft = Color(tokens.accentSoft),
-                textAccent = Color(tokens.textAccent),
-                neutral = tokens.neutral,
-                strength = state.intensity.peakAlpha,
-                displayCaps = headings.displayCaps,
-                displayItalic = headings.displayItalic,
-                sectionCaps = headings.sectionCaps,
-                cardTitleCaps = headings.cardTitleCaps,
-                label = headings.label,
-                motion = state.effectiveMotion != StyleMotion.OFF,
-                light = light,
-                ink = if (light) LIGHT_INK else Color.White,
-                unslop = unslop,
-            )
+        val shared = if (!styleEnabled) {
+            null
+        } else {
+            remember(tokens, headings, state.intensity, state.effectiveMotion, light, unslop, state.pixelfall) {
+                ViolenceSharedStyle(
+                    accent = Color(tokens.accent),
+                    accentSoft = Color(tokens.accentSoft),
+                    textAccent = Color(tokens.textAccent),
+                    neutral = tokens.neutral,
+                    strength = state.intensity.peakAlpha,
+                    displayCaps = headings.displayCaps,
+                    displayItalic = headings.displayItalic,
+                    sectionCaps = headings.sectionCaps,
+                    cardTitleCaps = headings.cardTitleCaps,
+                    label = headings.label,
+                    motion = state.effectiveMotion != StyleMotion.OFF,
+                    light = light,
+                    ink = if (light) LIGHT_INK else Color.White,
+                    unslop = unslop,
+                    pixelfall = state.pixelfall,
+                )
+            }
+        }
+        // Over Pixelfall's colour the usual grey secondary text washes out, so the dark page lifts it.
+        // Always applied (unchanged otherwise), so switching never rebuilds the app below.
+        val baseScheme = MaterialTheme.colorScheme
+        val scheme = remember(baseScheme, state.pixelfall, light) {
+            if (state.pixelfall && !light) {
+                baseScheme.copy(onSurfaceVariant = PIXELFALL_SECONDARY_TEXT)
+            } else {
+                baseScheme
+            }
         }
         val backgroundLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
         val backgroundHolder = remember(backgroundLayer) { ViolenceBackgroundHolder(backgroundLayer) }
@@ -214,8 +261,16 @@ private fun ViolenceStyleHost(light: Boolean, content: @Composable () -> Unit) {
             LocalViolenceSeeThrough provides state.showsBackground(),
             LocalViolenceShared provides shared,
             LocalViolenceLight provides light,
-            content = content,
-        )
+            LocalViolencePixelfall provides pixelfallModel,
+            LocalPageGlass provides { shape, onClick -> pageLiquidGlass(shape, onClick) },
+        ) {
+            MaterialTheme(
+                colorScheme = scheme,
+                shapes = MaterialTheme.shapes,
+                typography = MaterialTheme.typography,
+                content = content,
+            )
+        }
     }
 }
 
@@ -256,29 +311,16 @@ private fun rememberSignalVersion(context: Context): Int {
 @Composable
 private fun rememberAccentTokens(state: StyleState): AccentTokens {
     val context = LocalContext.current
-    val songUrl by ViolenceStyleSong.artworkUrl.collectAsStateWithLifecycle()
-    var stableUrl by remember { mutableStateOf(songUrl) }
-    LaunchedEffect(songUrl) {
-        if (songUrl != stableUrl) {
-            delay(SONG_DEBOUNCE_MS)
-            stableUrl = songUrl
-        }
-    }
+    val stableUrl = rememberStableSongUrl()
 
     val fromSong = state.accentSource == StyleAccentSource.FROM_SONG
-    val palette = rememberArtworkPalette(imageUrl = if (fromSong) stableUrl else null)
-    // With no artwork the palette hands back the theme's own primary: that is "no colour".
-    val scheme = MaterialTheme.colorScheme
-    // No artwork at all means no change; a song WITH artwork always yields a colour, even gray or white.
-    val songColor: Int? = if (!fromSong || stableUrl == null) null else palette.accent.toArgb()
-    // The palette hands back the theme's primary (white) while it is still reading the picture, and for
-    // white artwork; only after a short wait is that taken as the artwork's own (neutral) colour.
-    val stillLoading = palette.accent == scheme.primary
+    // Read the raw vibrant swatch from the cover rather than the theme-washed ArtworkPalette accent,
+    // so AccentEngine performs a single perceptual OKLCH clamp without double-washing the hue.
+    val songColor: Int? = if (!fromSong || stableUrl == null) null else rememberArtworkRawAccent(stableUrl)
 
     var held by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(songColor, stillLoading) {
+    LaunchedEffect(songColor) {
         if (songColor == null) return@LaunchedEffect
-        if (stillLoading) delay(NEUTRAL_SETTLE_MS)
         val colour = if (AccentMath.isDull(songColor)) AccentPreset.WHITE.argb else songColor
         if (AccentEngine.shouldReplace(held, colour)) held = colour
     }
@@ -289,13 +331,90 @@ private fun rememberAccentTokens(state: StyleState): AccentTokens {
         deviceAccent = StyleSignals.deviceAccent(context),
         custom = state.customColor,
     )
+    return rememberAnimatedTokens(resolved.argb, state)
+}
+
+/** The current song's artwork, held back briefly so fast skipping does not flicker. */
+@Composable
+private fun rememberStableSongUrl(): String? {
+    val songUrl by ViolenceStyleSong.artworkUrl.collectAsStateWithLifecycle()
+    var stableUrl by remember { mutableStateOf(songUrl) }
+    LaunchedEffect(songUrl) {
+        if (songUrl != stableUrl) {
+            delay(SONG_DEBOUNCE_MS)
+            stableUrl = songUrl
+        }
+    }
+    return stableUrl
+}
+
+/** The tokens of [argb], reached by a short fade from the previous colour. */
+@Composable
+private fun rememberAnimatedTokens(argb: Int, state: StyleState): AccentTokens {
     val animated by animateColorAsState(
-        targetValue = Color(resolved.argb),
+        targetValue = Color(argb),
         animationSpec = if (state.reduceMotion) snap() else tween(ACCENT_FADE_MS, easing = FastOutSlowInEasing),
         label = "violenceStyleAccent",
     )
     return remember(animated) { AccentTokens.from(animated.toArgb()) }
 }
+
+/** Pixelfall's five colours, driven by the current song's artwork swatches or the accent source. */
+@Composable
+private fun rememberPixelfallPalette(state: StyleState, trueColors: Boolean): PixelfallPalette {
+    val context = LocalContext.current
+    val stableUrl = rememberStableSongUrl()
+    val fromSong = state.accentSource == StyleAccentSource.FROM_SONG
+    val swatches = rememberArtworkRichSwatches(if (fromSong) stableUrl else null)
+    var held by remember { mutableStateOf<PixelfallPalette?>(null) }
+    var lastTrueColors by remember { mutableStateOf(trueColors) }
+    LaunchedEffect(swatches, trueColors) {
+        val colours = swatches ?: return@LaunchedEffect
+        val next = if (trueColors) {
+            PixelfallPalettes.fromTrueArtwork(colours.first(), colours.drop(1))
+        } else {
+            PixelfallPalettes.from(colours.first(), colours.drop(1))
+        }
+        val current = held
+        val modeChanged = lastTrueColors != trueColors
+        if (
+            current == null ||
+            modeChanged ||
+            AccentEngine.shouldReplace(current.vivid, next.vivid) ||
+            AccentEngine.shouldReplace(current.deepGlow, next.deepGlow)
+        ) {
+            held = next
+            lastTrueColors = trueColors
+        }
+    }
+    return PixelfallPalettes.resolve(
+        source = state.accentSource,
+        song = held,
+        deviceAccent = StyleSignals.deviceAccent(context),
+        custom = state.customColor,
+        trueColors = trueColors,
+    )
+}
+
+/** Smoothly crossfades all five Pixelfall stops when the song accent changes. */
+@Composable
+private fun rememberAnimatedPixelfallPalette(target: PixelfallPalette, reduceMotion: Boolean): PixelfallPalette {
+    val spec: AnimationSpec<Color> = if (reduceMotion) snap() else tween(ACCENT_FADE_MS, easing = FastOutSlowInEasing)
+    val highlight by animateColorAsState(Color(target.highlight), spec, label = "pixelfallHighlight")
+    val soft by animateColorAsState(Color(target.soft), spec, label = "pixelfallSoft")
+    val vivid by animateColorAsState(Color(target.vivid), spec, label = "pixelfallVivid")
+    val deepGlow by animateColorAsState(Color(target.deepGlow), spec, label = "pixelfallDeepGlow")
+    val floor by animateColorAsState(Color(target.floor), spec, label = "pixelfallFloor")
+    return PixelfallPalette(
+        highlight = highlight.toArgb(),
+        soft = soft.toArgb(),
+        vivid = vivid.toArgb(),
+        deepGlow = deepGlow.toArgb(),
+        floor = floor.toArgb(),
+    )
+}
+
+private val PIXELFALL_SECONDARY_TEXT = Color(0xFFC6C4D0)
 
 /** The colour of type and lines on the light page: a near-black with a hint of violet. */
 internal val LIGHT_INK = Color(0xFF16131C)

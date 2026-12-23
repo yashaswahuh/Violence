@@ -1,5 +1,24 @@
 package com.music.violence.ui.screens
 
+import com.music.violence.ui.violencestyle.violenceSwitchTrack
+import com.music.violence.ui.eglass.GlassAccent
+import androidx.compose.runtime.CompositionLocalProvider
+import com.music.violence.ui.eglass.AppToast
+import com.music.violence.ui.eglass.GlassActionButton
+import com.music.violence.ui.eglass.GlassBadge
+import com.music.violence.ui.eglass.GlassButtonSize
+import com.music.violence.ui.eglass.GlassSelect
+import com.music.violence.ui.eglass.GlassSlideToConfirm
+import com.music.violence.ui.eglass.GlassSlider
+import com.music.violence.ui.eglass.GlassSweeper
+import com.music.violence.ui.eglass.GlassToastType
+import com.music.violence.ui.eglass.LocalGlassFloorColor
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.glassCard
+import com.music.violence.ui.eglass.glassCardColor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import androidx.compose.material.icons.rounded.Headphones
 import java.io.File
 import android.os.Environment
@@ -22,6 +41,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -95,17 +115,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import com.music.violence.data.lyrics.translationLanguageName
-import androidx.compose.material3.AlertDialog
+import com.music.violence.ui.eglass.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.music.violence.ui.eglass.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import com.music.violence.ui.components.IosSwitch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.music.violence.ui.eglass.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -161,6 +181,7 @@ import com.music.violence.ui.components.languageDisplayNameRes
 import com.music.violence.ui.components.MessageState
 import com.music.violence.ui.components.SearchField
 import com.music.violence.ui.components.thumbnailBorder
+import com.music.violence.download.DownloadStore
 import com.music.violence.ui.performance.resolvePerformanceRefreshRate
 import com.music.violence.ui.performance.supportedPerformanceRefreshRates
 import com.music.violence.data.model.Account
@@ -267,6 +288,7 @@ fun SettingsScreen(
     val signatureApiEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
     val signatureApiUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val fullCoverPages by com.music.violence.ui.violencestyle.ViolenceStyleSettings.fullCoverPages.collectAsStateWithLifecycle()
     val legacyMeshGradient by AppSettings.legacyMeshGradient.collectAsStateWithLifecycle()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
@@ -301,6 +323,9 @@ fun SettingsScreen(
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
+    val hidePlayerHandle by AppSettings.hidePlayerHandle.collectAsStateWithLifecycle()
+    val showLibrarySubscriptions by AppSettings.showLibrarySubscriptions.collectAsStateWithLifecycle()
+    val showSmartPlaylists by AppSettings.showSmartPlaylists.collectAsStateWithLifecycle()
     val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
     val dontRepeatSuggestions by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
@@ -641,12 +666,19 @@ fun SettingsScreen(
         if (shows(SettingsCategory.DOWNLOADS)) SearchableSettingsGroup(search, header = stringResource(R.string.downloads)) {
             val downloadQualityTitle = stringResource(R.string.download_quality)
             row(downloadQualityTitle, "offline", "lossless") {
+                val options = DownloadQuality.entries.reversed()
+                val names = options.map { it.localizedLabel() }
                 SettingsRow(
                     icon = SfIcons.Download,
                     title = downloadQualityTitle,
                     subtitle = stringResource(R.string.download_quality_subtitle, downloadQuality.perTrack),
                     value = downloadQuality.localizedLabel(),
-                    onClick = { onOpenChoice(SettingsChoiceKind.DOWNLOAD_QUALITY) },
+                    trailing = if (enhancedGlass()) {
+                        { GlassSelect(names, options.indexOf(downloadQuality), { AppSettings.setDownloadQuality(options[it]) }, label = downloadQualityTitle) }
+                    } else {
+                        null
+                    },
+                    onClick = if (enhancedGlass()) null else ({ onOpenChoice(SettingsChoiceKind.DOWNLOAD_QUALITY) }),
                 )
             }
             // Reads as part of Download quality above it, not as a setting
@@ -667,7 +699,7 @@ fun SettingsScreen(
                     title = exportDownloadsTitle,
                     checked = exportDownloads,
                     onCheckedChange = AppSettings::setExportDownloads,
-                    subtitle = "Music/BitChord".takeIf { exportDownloads },
+                    subtitle = "Music/${DownloadStore.FOLDER}".takeIf { exportDownloads },
                 )
             }
             val syncPlaylistsTitle = stringResource(R.string.sync_downloaded_playlists)
@@ -866,12 +898,19 @@ fun SettingsScreen(
             val automixPerformanceTitle = stringResource(R.string.automix_performance)
             row(automixPerformanceTitle, "cpu", "battery") {
                 BypassedByBitPerfect(bitPerfectReady) {
+                    val modes = AutomixPerformanceMode.entries
+                    val names = modes.map { it.localizedLabel() }
                     SettingsRow(
                         icon = SfIcons.Tune,
                         title = automixPerformanceTitle,
                         subtitle = stringResource(R.string.automix_performance_subtitle),
                         value = automixPerformance.localizedLabel(),
-                        onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_PERFORMANCE) },
+                        trailing = if (enhancedGlass()) {
+                            { GlassSelect(names, modes.indexOf(automixPerformance), { AppSettings.setAutomixPerformanceMode(modes[it]) }, label = automixPerformanceTitle) }
+                        } else {
+                            null
+                        },
+                        onClick = if (enhancedGlass()) null else ({ onOpenChoice(SettingsChoiceKind.AUTOMIX_PERFORMANCE) }),
                     )
                 }
             }
@@ -1030,7 +1069,11 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
-            row("violence", "style", "experimental", "skin", "glow", "font", "accent") {
+            val pixelfallTitle = stringResource(R.string.pixelfall_title)
+            row(pixelfallTitle, "pixelfall", "pixel", "fall", "ui", "experimental", "accent", "colour", "color", "gradient", "background", "grain") {
+                com.music.violence.ui.violencestyle.PixelfallSettings()
+            }
+            row("floating", "glows", "violence", "style", "experimental", "skin", "glow", "font", "accent") {
                 com.music.violence.ui.violencestyle.ViolenceStyleSettingsBlock()
             }
             val themeTitle = stringResource(R.string.theme)
@@ -1091,6 +1134,27 @@ fun SettingsScreen(
                     onClick = { AppSettings.setLiquidGlass(!liquidGlass) },
                 )
             }
+            val enhancedTitle = stringResource(R.string.eg_title)
+            val enhancedAvailable = liquidGlass && liquidGlassSupported
+            row(enhancedTitle, "liquid", "glass", "enhanced", "experimental", "ui", "toast", "buttons", "switch", divided = false) {
+                val enhancedOn by AppSettings.enhancedLiquidGlass.collectAsStateWithLifecycle()
+                // The page turns behind the sweep as the whole app changes material.
+                val switchTo: (Boolean) -> Unit = { on -> GlassSweeper.sweep { AppSettings.setEnhancedLiquidGlass(on) } }
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = enhancedTitle,
+                    subtitle = stringResource(R.string.eg_subtitle),
+                    enabled = enhancedAvailable,
+                    trailing = {
+                        IosSwitch(
+                            checked = enhancedOn && enhancedAvailable,
+                            onCheckedChange = switchTo,
+                            enabled = enhancedAvailable,
+                        )
+                    },
+                    onClick = { if (enhancedAvailable) switchTo(!enhancedOn) },
+                )
+            }
             // One line, like Direct Source Stream under Sources, and only while
             // Liquid Glass is on: it qualifies the glass rather than standing on
             // its own. Its own switch because it costs frames of its own. Reduce
@@ -1104,6 +1168,19 @@ fun SettingsScreen(
                         onCheckedChange = AppSettings::setProgressiveBlur,
                     )
                 }
+            }
+            val holoCardTitle = stringResource(R.string.holo_share_card_title)
+            row(holoCardTitle, "reflective", "holo", "holographic", "foil", "card", "share", "stats", "tilt", "appearance") {
+                HoloShareCardSettings()
+            }
+            val uiEffectsTitle = stringResource(R.string.ui_effects_title)
+            row(
+                uiEffectsTitle,
+                "ui", "effects", "react", "bits", "pixel", "dither",
+                "spotlight", "blur", "split", "shiny", "decrypted", "animated", "list",
+                "number", "ticker", "blast", "nfc", "appearance",
+            ) {
+                UiEffectsSettings()
             }
             // Left out where the player won't honour it: a window too wide for
             // the player to fill and too narrow to stand a page beside it keeps
@@ -1125,6 +1202,22 @@ fun SettingsScreen(
                         onClick = { AppSettings.setFullBleedArtwork(!fullBleedArtwork) },
                     )
                 }
+            }
+            // The same idea on album and playlist pages: the whole cover across the top of the page.
+            val fullCoverPagesTitle = stringResource(R.string.full_screen_cover_pages)
+            row(fullCoverPagesTitle, "artwork", "album", "playlist") {
+                SettingsRow(
+                    icon = SfIcons.Fullscreen,
+                    title = fullCoverPagesTitle,
+                    subtitle = stringResource(R.string.full_screen_cover_pages_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = fullCoverPages,
+                            onCheckedChange = com.music.violence.ui.violencestyle.ViolenceStyleSettings::setFullCoverPages,
+                        )
+                    },
+                    onClick = { com.music.violence.ui.violencestyle.ViolenceStyleSettings.setFullCoverPages(!fullCoverPages) },
+                )
             }
             val legacyMeshGradientTitle = stringResource(R.string.legacy_mesh_gradient)
             row(legacyMeshGradientTitle, "background", "player") {
@@ -1458,19 +1551,29 @@ fun SettingsScreen(
                         },
                     )
 
+                    val measureAgain = {
+                        coroutineScope.launch(Dispatchers.IO) {
+                            val musicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Violence")
+                            val imgDir = File(context.cacheDir, "image_cache")
+                            breakdown = com.music.violence.data.storage.StorageHealthHub.calculateBreakdown(musicDir, imgDir, AudioCache.totalCacheBytes)
+                        }
+                        Unit
+                    }
                     SettingsRow(
                         icon = SfIcons.DeleteSweep,
                         title = stringResource(R.string.storage_clear_stream_cache),
                         subtitle = stringResource(R.string.storage_clear_stream_cache_subtitle),
-                        onClick = {
-                            AudioCache.clear {
-                                coroutineScope.launch(Dispatchers.IO) {
-                                    val musicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Violence")
-                                    val imgDir = File(context.cacheDir, "image_cache")
-                                    breakdown = com.music.violence.data.storage.StorageHealthHub.calculateBreakdown(musicDir, imgDir, AudioCache.totalCacheBytes)
+                        trailing = if (enhancedGlass()) {
+                            {
+                                ClearAction {
+                                    clearAudioCache()
+                                    measureAgain()
                                 }
                             }
+                        } else {
+                            null
                         },
+                        onClick = if (enhancedGlass()) null else ({ AudioCache.clear { measureAgain() } }),
                     )
 
                     SettingsRow(
@@ -1556,16 +1659,18 @@ fun SettingsScreen(
             }
             val clearImageCacheTitle = stringResource(R.string.clear_image_cache)
             row(clearImageCacheTitle, "cache", "artwork", "free space") {
+                val clearImages = {
+                    val loader = SingletonImageLoader.get(context)
+                    loader.memoryCache?.clear()
+                    loader.diskCache?.clear()
+                    AppToast.show(context, context.getString(R.string.image_cache_cleared), Toast.LENGTH_SHORT, type = GlassToastType.Success)
+                }
                 SettingsRow(
                     icon = SfIcons.DeleteSweep,
                     title = clearImageCacheTitle,
                     subtitle = stringResource(R.string.clear_image_cache_subtitle),
-                    onClick = {
-                        val loader = SingletonImageLoader.get(context)
-                        loader.memoryCache?.clear()
-                        loader.diskCache?.clear()
-                        Toast.makeText(context, context.getString(R.string.image_cache_cleared), Toast.LENGTH_SHORT).show()
-                    },
+                    trailing = if (enhancedGlass()) ({ ClearAction { clearImages() } }) else null,
+                    onClick = if (enhancedGlass()) null else clearImages,
                 )
             }
         }
@@ -1633,6 +1738,21 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            val smartPlaylistsTitle = stringResource(R.string.show_smart_playlists)
+            row(smartPlaylistsTitle, "smart", "playlists", "on repeat", "forgotten", "deep cuts", "library", "hide") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = smartPlaylistsTitle,
+                    subtitle = stringResource(R.string.show_smart_playlists_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = showSmartPlaylists,
+                            onCheckedChange = AppSettings::setShowSmartPlaylists,
+                        )
+                    },
+                    onClick = { AppSettings.setShowSmartPlaylists(!showSmartPlaylists) },
+                )
+            }
             val playNextOnSwipeTitle = stringResource(R.string.play_next_on_swipe)
             row(playNextOnSwipeTitle, "swipe", "queue") {
                 SettingsRow(
@@ -1774,6 +1894,21 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.ADVANCED)) SearchableSettingsGroup(search, header = stringResource(R.string.advanced_options)) {
+            val subscriptionsTitle = stringResource(R.string.new_library_subscriptions)
+            row(subscriptionsTitle, "library", "subscriptions", "channels", "hide") {
+                SettingsRow(
+                    icon = SfIcons.VisibilityOff,
+                    title = subscriptionsTitle,
+                    subtitle = stringResource(R.string.new_library_subscriptions_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = showLibrarySubscriptions,
+                            onCheckedChange = AppSettings::setShowLibrarySubscriptions,
+                        )
+                    },
+                    onClick = { AppSettings.setShowLibrarySubscriptions(!showLibrarySubscriptions) },
+                )
+            }
             val smartAlignmentTitle = stringResource(R.string.smart_version_alignment)
             row(smartAlignmentTitle, "alignment", "sync", "waveform", "video", "audio", "skit", "intro") {
                 SettingsRow(
@@ -1832,6 +1967,21 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setPauseBackgroundVisualsWhenHidden(!pauseBackgroundVisualsWhenHidden) },
+                )
+            }
+            val hidePlayerHandleTitle = stringResource(R.string.hide_player_handle)
+            row(hidePlayerHandleTitle, "player", "bar", "handle", "pill", "drag", "experimental") {
+                SettingsRow(
+                    icon = SfIcons.VisibilityOff,
+                    title = hidePlayerHandleTitle,
+                    subtitle = stringResource(R.string.hide_player_handle_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = hidePlayerHandle,
+                            onCheckedChange = AppSettings::setHidePlayerHandle,
+                        )
+                    },
+                    onClick = { AppSettings.setHidePlayerHandle(!hidePlayerHandle) },
                 )
             }
             val constrainImageCacheTitle = stringResource(R.string.constrain_image_cache_memory)
@@ -1913,18 +2063,21 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.ABOUT)) SearchableSettingsGroup(search, header = stringResource(R.string.about_violence)) {
+            val pendingUpdate by AppUpdateChecker.available.collectAsStateWithLifecycle()
             val checkTitle = stringResource(R.string.check_for_updates)
             row(checkTitle, "update", "upgrade", "version", "new") {
                 SettingsRow(
                     icon = SfIcons.Download,
                     title = checkTitle,
-                    subtitle = if (checkingForUpdate) {
-                        stringResource(R.string.checking_for_updates)
-                    } else {
-                        stringResource(R.string.check_for_updates_version, version)
+                    subtitle = when {
+                        checkingForUpdate -> stringResource(R.string.checking_for_updates)
+                        pendingUpdate != null -> stringResource(R.string.update_available, pendingUpdate!!.version)
+                        else -> stringResource(R.string.check_for_updates_version, version)
                     },
                     onClick = {
-                        if (!checkingForUpdate) {
+                        if (pendingUpdate != null) {
+                            AppUpdateChecker.requestShowDialog()
+                        } else if (!checkingForUpdate) {
                             checkingForUpdate = true
                             scrobbleScope.launch {
                                 val result = AppUpdateChecker.checkNow(context)
@@ -1936,7 +2089,7 @@ fun SettingsScreen(
                                     AppUpdateChecker.CheckResult.NotConfigured -> R.string.update_not_set_up
                                     is AppUpdateChecker.CheckResult.Available -> null
                                 }
-                                if (message != null) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                if (message != null) AppToast.show(context, message, Toast.LENGTH_SHORT)
                             }
                         }
                     },
@@ -1956,6 +2109,15 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setAutoCheckUpdates(!autoCheckUpdates) },
+                )
+            }
+            val onboardingTitle = stringResource(R.string.replay_onboarding)
+            row(onboardingTitle, "onboarding", "welcome", "setup", "intro", "tour") {
+                SettingsRow(
+                    icon = SfIcons.AutoAwesome,
+                    title = onboardingTitle,
+                    subtitle = stringResource(R.string.replay_onboarding_subtitle),
+                    onClick = { AppSettings.resetOnboarding() },
                 )
             }
             val changelogTitle = stringResource(R.string.changelog)
@@ -1996,11 +2158,7 @@ fun SettingsScreen(
             Text(
                 text = buildAnnotatedString {
                     append("Violence Music $version\n")
-                    append("A fork of ")
-                    withLink(LinkAnnotation.Url("https://github.com/kushagrasinghx/BitChord", linkStyles)) {
-                        append("BitChord")
-                    }
-                    append(", created by Kushagra Singh.\n")
+                    append("A fork of BitChord.\n")
                     append("Built on BitChord's open-source foundation and licensed under GPL-3.0.")
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -2022,12 +2180,35 @@ fun SettingsScreen(
         GlassAlertDialog(
             onDismissRequest = { confirmClearSongCache = false },
             title = { Text(stringResource(R.string.clear_song_cache_title)) },
-            text = { Text(stringResource(R.string.clear_song_cache_warning)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.clear_song_cache_warning))
+                    if (enhancedGlass()) {
+                        Spacer(Modifier.height(16.dp))
+                        GlassSlideToConfirm(
+                            text = stringResource(R.string.eg_slide_clear),
+                            pendingText = stringResource(R.string.eg_clearing),
+                            successText = stringResource(R.string.eg_cleared),
+                            fill = MaterialTheme.colorScheme.error,
+                            resetAfterMillis = 0,
+                            onConfirm = {
+                                clearAudioCache()
+                                AppToast.show(context, R.string.song_cache_cleared, type = GlassToastType.Success)
+                                scrobbleScope.launch {
+                                    delay(900)
+                                    confirmClearSongCache = false
+                                }
+                                true
+                            },
+                        )
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
+                if (!enhancedGlass()) TextButton(onClick = {
                     confirmClearSongCache = false
                     AudioCache.clear {
-                        Toast.makeText(context, context.getString(R.string.song_cache_cleared), Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, context.getString(R.string.song_cache_cleared), Toast.LENGTH_SHORT, type = GlassToastType.Success)
                     }
                 }) {
                     Text(stringResource(R.string.clear))
@@ -2323,7 +2504,7 @@ internal fun openEqualizer(context: Context, sessionId: Int) {
         putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
     }
     runCatching { context.startActivity(intent) }.onFailure {
-        Toast.makeText(context, context.getString(R.string.no_equalizer), Toast.LENGTH_SHORT).show()
+        AppToast.show(context, context.getString(R.string.no_equalizer), Toast.LENGTH_SHORT, type = GlassToastType.Error)
     }
 }
 
@@ -2540,6 +2721,9 @@ private fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.St
 // ---- Building blocks --------------------------------------------------------
 
 internal val GroupShape = RoundedCornerShape(14.dp)
+
+/** A settings card as a GlassCard: rounder, as the kit's. */
+private val EnhancedGroupShape = RoundedCornerShape(22.dp)
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
 internal val ICON_SIZE = 22.dp
@@ -2695,17 +2879,29 @@ internal fun SettingsGroup(
     } else {
         Spacer(Modifier.height(topSpacing))
     }
+    val enhanced = enhancedGlass()
+    val shape = if (enhanced) EnhancedGroupShape else GroupShape
+    val floor = if (enhanced) glassCardColor() else Color.Unspecified
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
-            .background(violenceGroupFill() ?: MaterialTheme.colorScheme.surfaceVariant)
-            // Liquid Glass: the light-catching edge the floating bars have. No-op while it is off.
-            .liquidGlassRim(GroupShape)
-            .violenceGlassRim(GroupShape),
+            .then(
+                if (enhanced) {
+                    Modifier.glassCard(EnhancedGroupShape, violenceGroupFill())
+                } else {
+                    Modifier
+                        .clip(GroupShape)
+                        .background(violenceGroupFill() ?: MaterialTheme.colorScheme.surfaceVariant)
+                        // Liquid Glass: the light-catching edge the floating bars have. No-op while it is off.
+                        .liquidGlassRim(GroupShape)
+                },
+            )
+            .violenceGlassRim(shape),
     ) {
-        content()
+        CompositionLocalProvider(LocalGlassFloorColor provides floor) {
+            content()
+        }
     }
     if (footer != null) {
         Text(
@@ -2876,6 +3072,10 @@ internal fun SettingsSubRow(
 /** Marks the connection whose ceiling is actually in force right now. */
 @Composable
 internal fun Badge(text: String) {
+    if (enhancedGlass()) {
+        GlassBadge(text.uppercase(Locale.ROOT), color = violenceSwitchTrack() ?: GlassAccent)
+        return
+    }
     Text(
         text = text.uppercase(Locale.ROOT),
         style = MaterialTheme.typography.labelSmall,
@@ -2945,7 +3145,15 @@ internal fun SliderRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
+        if (enhancedGlass()) {
+            GlassSlider(
+                value = sliderValue,
+                onValueChange = onSliderValue,
+                valueRange = valueRange,
+                steps = steps,
+                modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP),
+            )
+        } else Slider(
             value = sliderValue,
             onValueChange = onSliderValue,
             valueRange = valueRange,
@@ -2966,13 +3174,53 @@ internal fun SliderRow(
     }
 }
 
+/** A "Clear" that says it is clearing and then that it has: GlassActionButton on a settings row. */
+@Composable
+private fun ClearAction(clear: suspend () -> Unit) {
+    GlassActionButton(
+        text = stringResource(R.string.clear),
+        pendingText = stringResource(R.string.eg_clearing),
+        successText = stringResource(R.string.eg_cleared),
+        errorText = stringResource(R.string.eg_failed),
+        size = GlassButtonSize.Sm,
+        action = {
+            clear()
+            true
+        },
+    )
+}
+
+/** [AudioCache.clear], waited for. */
+private suspend fun clearAudioCache() = suspendCancellableCoroutine { waiting ->
+    AudioCache.clear { if (waiting.isActive) waiting.resume(Unit) }
+}
+
 /** Sign out: centered, accent-coloured, no glyph — the shape of a real one. */
 @Composable
 internal fun DestructiveRow(
     label: String,
     enabled: Boolean = true,
+    /** What a slide track says in Enhanced Liquid Glass; null keeps the row a button. */
+    slideLabel: String? = null,
+    /** What the slide does, where it should not ask again as the press does. */
+    onSlid: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    if (slideLabel != null && enhancedGlass()) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            GlassSlideToConfirm(
+                text = slideLabel,
+                successText = label,
+                enabled = enabled,
+                fill = MaterialTheme.colorScheme.error,
+                onConfirm = {
+                    (onSlid ?: onClick)()
+                    true
+                },
+            )
+        }
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -3252,3 +3500,222 @@ internal fun <T> ChoiceGroup(
         }
     }
 }
+
+@Composable
+private fun HoloShareCardSettings() {
+    val enabled by AppSettings.holoShareCardEnabled.collectAsStateWithLifecycle()
+    val foilStyle by AppSettings.holoCardFoilStyle.collectAsStateWithLifecycle()
+    val gyroTilt by AppSettings.holoCardGyroTilt.collectAsStateWithLifecycle()
+    val showPlays by AppSettings.holoCardShowPlays.collectAsStateWithLifecycle()
+    val showRank by AppSettings.holoCardShowRank.collectAsStateWithLifecycle()
+    val showMeta by AppSettings.holoCardShowMeta.collectAsStateWithLifecycle()
+    val showLiked by AppSettings.holoCardShowLiked.collectAsStateWithLifecycle()
+
+    Column(Modifier.fillMaxWidth()) {
+        SettingsRow(
+            icon = SfIcons.AutoAwesome,
+            title = stringResource(R.string.holo_share_card_title),
+            subtitle = stringResource(R.string.holo_share_card_subtitle),
+            trailing = {
+                IosSwitch(
+                    checked = enabled,
+                    onCheckedChange = AppSettings::setHoloShareCardEnabled,
+                )
+            },
+            onClick = { AppSettings.setHoloShareCardEnabled(!enabled) },
+        )
+        if (enabled) {
+            val styles = com.music.violence.data.settings.HoloFoilStyle.entries
+            val labels = listOf(
+                stringResource(R.string.holo_share_card_foil_prism),
+                stringResource(R.string.holo_share_card_foil_shards),
+                stringResource(R.string.holo_share_card_foil_gold),
+                stringResource(R.string.holo_share_card_foil_glitter),
+            )
+            Column(Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 8.dp)) {
+                Text(
+                    text = stringResource(R.string.holo_share_card_foil_style),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                PillSegmentedControl(
+                    options = labels,
+                    selectedIndex = styles.indexOf(foilStyle).coerceAtLeast(0),
+                    onSelect = { idx -> AppSettings.setHoloCardFoilStyle(styles[idx]) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            SettingsRow(
+                title = stringResource(R.string.holo_share_card_gyro),
+                subtitle = stringResource(R.string.holo_share_card_gyro_subtitle),
+                trailing = {
+                    IosSwitch(
+                        checked = gyroTilt,
+                        onCheckedChange = AppSettings::setHoloCardGyroTilt,
+                    )
+                },
+                onClick = { AppSettings.setHoloCardGyroTilt(!gyroTilt) },
+            )
+            SettingsRow(
+                title = stringResource(R.string.holo_share_card_show_plays),
+                subtitle = stringResource(R.string.holo_share_card_show_plays_subtitle),
+                trailing = {
+                    IosSwitch(
+                        checked = showPlays,
+                        onCheckedChange = AppSettings::setHoloCardShowPlays,
+                    )
+                },
+                onClick = { AppSettings.setHoloCardShowPlays(!showPlays) },
+            )
+            SettingsRow(
+                title = stringResource(R.string.holo_share_card_show_rank),
+                subtitle = stringResource(R.string.holo_share_card_show_rank_subtitle),
+                trailing = {
+                    IosSwitch(
+                        checked = showRank,
+                        onCheckedChange = AppSettings::setHoloCardShowRank,
+                    )
+                },
+                onClick = { AppSettings.setHoloCardShowRank(!showRank) },
+            )
+            SettingsRow(
+                title = stringResource(R.string.holo_share_card_show_meta),
+                subtitle = stringResource(R.string.holo_share_card_show_meta_subtitle),
+                trailing = {
+                    IosSwitch(
+                        checked = showMeta,
+                        onCheckedChange = AppSettings::setHoloCardShowMeta,
+                    )
+                },
+                onClick = { AppSettings.setHoloCardShowMeta(!showMeta) },
+            )
+            SettingsRow(
+                title = stringResource(R.string.holo_share_card_show_liked),
+                subtitle = stringResource(R.string.holo_share_card_show_liked_subtitle),
+                trailing = {
+                    IosSwitch(
+                        checked = showLiked,
+                        onCheckedChange = AppSettings::setHoloCardShowLiked,
+                    )
+                },
+                onClick = { AppSettings.setHoloCardShowLiked(!showLiked) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun UiEffectsSettings() {
+    val mask by AppSettings.uiEffectsMask.collectAsStateWithLifecycle()
+    val config = remember(mask) { com.music.violence.ui.effects.UiEffectsConfig.fromMask(mask) }
+    var expanded by remember { mutableStateOf(false) }
+    val chevronRotation by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "uiEffectsChevron",
+    )
+
+    Column(Modifier.fillMaxWidth()) {
+        SettingsRow(
+            icon = SfIcons.AutoAwesome,
+            title = stringResource(R.string.ui_effects_title),
+            subtitle = stringResource(
+                R.string.ui_effects_subtitle,
+                config.enabledCount,
+                com.music.violence.ui.effects.UiEffectsConfig.TOTAL_COUNT,
+            ),
+            trailing = {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
+                )
+            },
+            onClick = { expanded = !expanded },
+        )
+        androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+            Column(Modifier.fillMaxWidth()) {
+                UI_EFFECT_ITEMS.forEach { item ->
+                    val checked = (mask and item.bit) != 0
+                    SettingsRow(
+                        title = stringResource(item.titleRes),
+                        subtitle = stringResource(item.subtitleRes),
+                        trailing = {
+                            IosSwitch(
+                                checked = checked,
+                                onCheckedChange = { AppSettings.setUiEffectBit(item.bit, it) },
+                            )
+                        },
+                        onClick = { AppSettings.setUiEffectBit(item.bit, !checked) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class UiEffectToggleItem(
+    val bit: Int,
+    @StringRes val titleRes: Int,
+    @StringRes val subtitleRes: Int,
+)
+
+private val UI_EFFECT_ITEMS = listOf(
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_PIXEL_CARD,
+        R.string.ui_effect_pixel_card,
+        R.string.ui_effect_pixel_card_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_PIXEL_TRANSITION,
+        R.string.ui_effect_pixel_transition,
+        R.string.ui_effect_pixel_transition_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_DITHER,
+        R.string.ui_effect_dither,
+        R.string.ui_effect_dither_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_SPOTLIGHT_CARD,
+        R.string.ui_effect_spotlight_card,
+        R.string.ui_effect_spotlight_card_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_BLUR_TEXT,
+        R.string.ui_effect_blur_text,
+        R.string.ui_effect_blur_text_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_SPLIT_TEXT,
+        R.string.ui_effect_split_text,
+        R.string.ui_effect_split_text_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_SHINY_TEXT,
+        R.string.ui_effect_shiny_text,
+        R.string.ui_effect_shiny_text_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_DECRYPTED_TEXT,
+        R.string.ui_effect_decrypted_text,
+        R.string.ui_effect_decrypted_text_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_ANIMATED_LIST,
+        R.string.ui_effect_animated_list,
+        R.string.ui_effect_animated_list_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_NUMBER_TICKER,
+        R.string.ui_effect_number_ticker,
+        R.string.ui_effect_number_ticker_subtitle,
+    ),
+    UiEffectToggleItem(
+        com.music.violence.ui.effects.UiEffectsConfig.BIT_PIXEL_BLAST,
+        R.string.ui_effect_pixel_blast,
+        R.string.ui_effect_pixel_blast_subtitle,
+    ),
+)

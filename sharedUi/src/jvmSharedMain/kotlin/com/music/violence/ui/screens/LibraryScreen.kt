@@ -3,11 +3,7 @@ package com.music.violence.ui.screens
 import com.music.violence.sharedui.resources.*
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +57,21 @@ import com.music.violence.ui.components.PullToRefresh
 import com.music.violence.ui.components.SHELF_CARD_WIDTH
 import com.music.violence.ui.components.libraryGrid
 import com.music.violence.ui.components.librarySkeleton
+import com.music.violence.ui.violencestyle.pageGlass
+
+/**
+ * What the redesigned Library (experimental, behind a setting) does differently; a null one draws the
+ * page as it has always been.
+ *
+ * The redesign leaves the create and import tiles off the Playlists row, as the app's top bar carries
+ * one "+" for both; keeps pinned playlists and artists at the head of their rows, marked on the cover;
+ * and draws the folders as glass buttons two across rather than a list, with a [LibraryLink.featured]
+ * one as a bigger button of its own.
+ */
+data class LibraryRedesign(
+    /** Whether the account's Subscriptions shelf is drawn. */
+    val showSubscriptions: Boolean,
+)
 
 /**
  * The signed-in library: the saved collections, as shelves of cards.
@@ -116,8 +129,11 @@ fun LibraryScreen(
     deviceItems: List<ShelfItem>,
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
+    /** The experimental layout, or null for the page as it was — see [LibraryRedesign]. */
+    redesign: LibraryRedesign? = null,
 ) {
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
+    val pinnedArtists by AppUi.host.pinnedArtists.collectAsStateWithLifecycle()
     val librarySort by AppUi.host.librarySort.collectAsStateWithLifecycle()
     val onDevice = stringResource(Res.string.on_device)
     PullToRefresh(
@@ -143,7 +159,13 @@ fun LibraryScreen(
             }
             item(key = "replay") { replay() }
             if (links.isNotEmpty()) {
-                item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
+                item(key = "links") {
+                    if (redesign != null) {
+                        LibraryLinkTiles(links = links, onClick = onShelfItemClick)
+                    } else {
+                        LibraryLinkList(links = links, onClick = onShelfItemClick)
+                    }
+                }
             }
             if (deviceItems.isNotEmpty()) {
                 item(key = "shelf:$onDevice") {
@@ -157,16 +179,18 @@ fun LibraryScreen(
                 }
             }
             if (!signedIn) {
-                item(key = "shelf:$PLAYLISTS") {
-                    val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
-                    PlaylistShelf(
-                        shelf = emptyPlaylists,
-                        onItemClick = onShelfItemClick,
-                        onItemLongPress = onShelfItemLongPress,
-                        onNewPlaylist = onNewPlaylist,
-                        onImportSpotifyPlaylist = onImportSpotifyPlaylist,
-                        onShowAll = { onShowAll(emptyPlaylists) },
-                    )
+                if (redesign == null) {
+                    item(key = "shelf:$PLAYLISTS") {
+                        val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                        PlaylistShelf(
+                            shelf = emptyPlaylists,
+                            onItemClick = onShelfItemClick,
+                            onItemLongPress = onShelfItemLongPress,
+                            onNewPlaylist = onNewPlaylist,
+                            onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                            onShowAll = { onShowAll(emptyPlaylists) },
+                        )
+                    }
                 }
                 item {
                     MessageState(
@@ -187,23 +211,51 @@ fun LibraryScreen(
                     // is exactly the account most in need of the button that
                     // makes one — so the row is drawn either way, empty but
                     // for the tile that creates the first playlist.
-                    val shelves = state.data.shelves
+                    val shelves = if (redesign != null && !redesign.showSubscriptions) {
+                        state.data.shelves.filterNot { it.title == SUBSCRIPTIONS }
+                    } else {
+                        state.data.shelves
+                    }
                     if (shelves.none { it.title == PLAYLISTS }) {
                         item(key = "shelf:$PLAYLISTS") {
-                            val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
-                            PlaylistShelf(
-                                shelf = emptyPlaylists,
-                                onItemClick = onShelfItemClick,
-                                onItemLongPress = onShelfItemLongPress,
-                                onNewPlaylist = onNewPlaylist,
-                                onImportSpotifyPlaylist = onImportSpotifyPlaylist,
-                                onShowAll = { onShowAll(emptyPlaylists) },
-                            )
+                            if (redesign != null) {
+                                NoPlaylists()
+                            } else {
+                                val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                                PlaylistShelf(
+                                    shelf = emptyPlaylists,
+                                    onItemClick = onShelfItemClick,
+                                    onItemLongPress = onShelfItemLongPress,
+                                    onNewPlaylist = onNewPlaylist,
+                                    onImportSpotifyPlaylist = onImportSpotifyPlaylist,
+                                    onShowAll = { onShowAll(emptyPlaylists) },
+                                )
+                            }
                         }
                     }
                     shelves.forEach { shelf ->
                         item(key = "shelf:${shelf.title}") {
-                            if (shelf.title == PLAYLISTS) {
+                            if (redesign != null && shelf.title == PLAYLISTS && shelf.items.isEmpty()) {
+                                NoPlaylists()
+                            } else if (redesign != null && (shelf.title == PLAYLISTS || shelf.title == ARTISTS)) {
+                                val playlists = shelf.title == PLAYLISTS
+                                val pins = if (playlists) pinnedPlaylists else pinnedArtists
+                                // Pins lead whatever the sort: the row only shows five, and a pin
+                                // sorted off the end of it would not be one.
+                                val ordered = (if (playlists) shelf.sortedForLibrary(librarySort) else shelf)
+                                    .pinnedFirst(pins)
+                                LibraryGridShelf(
+                                    shelf = ordered,
+                                    onItemClick = onShelfItemClick,
+                                    onItemLongPress = onShelfItemLongPress,
+                                    // As it came, so that unpinning on the page it opens can put a
+                                    // card back where it was.
+                                    onShowAll = { onShowAll(shelf) },
+                                    // Always, since that page is where cards are pinned.
+                                    alwaysShowAll = true,
+                                    coverPin = { item -> CoverPin(pinned = true).takeIf { item.browseId in pins } },
+                                )
+                            } else if (shelf.title == PLAYLISTS) {
                                 // Same rule as the grid: an explicit sort reorders the
                                 // whole row, pinned cards included.
                                 val pinnedFirst = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
@@ -234,7 +286,13 @@ fun LibraryScreen(
 
 /** One of the Library's folder rows: the page [item] opens, behind [icon]. */
 /** [logo], when set, is drawn in place of [icon] — a service's own mark. */
-data class LibraryLink(val item: ShelfItem, val icon: ImageVector, val logo: DrawableResource? = null)
+data class LibraryLink(
+    val item: ShelfItem,
+    val icon: ImageVector,
+    val logo: DrawableResource? = null,
+    /** On the redesigned Library, drawn as one big button across the page, where it falls in the list. */
+    val featured: Boolean = false,
+)
 
 /**
  * The folders as a plain list — icon, name, chevron, hairlines between — the
@@ -299,6 +357,87 @@ private fun LibraryLinkList(links: List<LibraryLink>, onClick: (ShelfItem) -> Un
 
 private val LINK_ICON_SIZE = 24.dp
 private val LINK_ICON_GAP = 16.dp
+
+/**
+ * The redesign's folders: capsules of liquid glass two across, with the featured one a
+ * larger capsule the width of the page between those listed before and after it. One left without a
+ * partner lies across the page instead of leaving half of it bare.
+ */
+@Composable
+private fun LibraryLinkTiles(links: List<LibraryLink>, onClick: (ShelfItem) -> Unit) {
+    val featured = links.indexOfFirst { it.featured }
+    val rows = if (featured < 0) {
+        links.chunked(2)
+    } else {
+        links.take(featured).chunked(2) + listOf(listOf(links[featured])) + links.drop(featured + 1).chunked(2)
+    }
+    Column(
+        modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 10.dp, bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(LINK_SPACING),
+    ) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(LINK_SPACING)) {
+                row.forEach { link -> LibraryLinkCapsule(link, onClick, Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** One folder as a button: its glyph and name in the middle of a capsule of liquid glass. */
+@Composable
+private fun LibraryLinkCapsule(link: LibraryLink, onClick: (ShelfItem) -> Unit, modifier: Modifier) {
+    val ink = MaterialTheme.colorScheme.onBackground
+    val glyph = if (link.featured) FEATURED_GLYPH_SIZE else LINK_ICON_SIZE
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .pageGlass(LinkCapsuleShape, light = ink.luminance() < 0.5f, onClick = { onClick(link.item) })
+            .heightIn(min = if (link.featured) FEATURED_HEIGHT else LINK_HEIGHT)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        if (link.logo != null) {
+            Icon(
+                painter = painterResource(link.logo),
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(glyph),
+            )
+        } else {
+            Icon(imageVector = link.icon, contentDescription = null, tint = ink, modifier = Modifier.size(glyph))
+        }
+        Spacer(Modifier.width(if (link.featured) 14.dp else 10.dp))
+        Text(
+            text = link.item.title,
+            style = if (link.featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.W600,
+            color = ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Round-ended at either height, like the bars. */
+private val LinkCapsuleShape = RoundedCornerShape(percent = 50)
+private val LINK_HEIGHT = 60.dp
+private val FEATURED_HEIGHT = 80.dp
+private val FEATURED_GLYPH_SIZE = 30.dp
+private val LINK_SPACING = 12.dp
+
+/** The redesign's Playlists section with nothing in it yet: it says where playlists are made. */
+@Composable
+private fun NoPlaylists() {
+    Column(Modifier.padding(bottom = 26.dp)) {
+        SectionHeader(title = PLAYLISTS)
+        Text(
+            text = stringResource(Res.string.library_no_playlists),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+        )
+    }
+}
 
 /**
  * The one shelf on this page that can be written to: it leads with the tile
@@ -366,6 +505,9 @@ internal fun LibraryGridShelf(
     onShowAll: () -> Unit,
     leadingCard: (@Composable () -> Unit)? = null,
     pinnedPlaylists: List<String> = emptyList(),
+    /** "Show all" even when every card already fits the row. */
+    alwaysShowAll: Boolean = false,
+    coverPin: (ShelfItem) -> CoverPin? = { null },
 ) {
     val leadingCount = if (leadingCard != null) 1 else 0
     val visibleItems = shelf.items.take((LIBRARY_ROW_MAX_ITEMS - leadingCount).coerceAtLeast(0))
@@ -373,7 +515,7 @@ internal fun LibraryGridShelf(
         SectionHeader(
             title = shelf.title,
             subtitle = shelf.subtitle,
-            onShowAll = onShowAll.takeIf { shelf.items.size + leadingCount > LIBRARY_ROW_MAX_ITEMS },
+            onShowAll = onShowAll.takeIf { alwaysShowAll || shelf.items.size + leadingCount > LIBRARY_ROW_MAX_ITEMS },
         )
         ShelfRow(
             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
@@ -386,6 +528,7 @@ internal fun LibraryGridShelf(
                     onClick = { onItemClick(item) },
                     onLongPress = { onItemLongPress(item) },
                     isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                    coverPin = coverPin(item),
                 )
             }
         }
@@ -405,17 +548,28 @@ fun LibraryGridPage(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onNewPlaylist: (() -> Unit)? = null,
+    /**
+     * Set by the redesigned Library on its Playlists and Artists pages: every cover then carries a
+     * pin that this toggles, and the pinned cards lead whatever the sort.
+     */
+    onTogglePin: ((ShelfItem) -> Unit)? = null,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `AppRoute.LibraryShowAll`), and a
     // pin toggled from this page's own long-press menu must move the card
     // immediately rather than waiting for the row underneath to be revisited.
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
+    val pinnedArtists by AppUi.host.pinnedArtists.collectAsStateWithLifecycle()
     val librarySort by AppUi.host.librarySort.collectAsStateWithLifecycle()
-    // Pinning wins over the default order, but an explicit sort is a stronger,
-    // more deliberate signal than a pin and is left to reorder the whole grid,
-    // pinned cards included.
-    val sortedShelf = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
+    val pins = if (onTogglePin != null && shelf.title == ARTISTS) pinnedArtists else pinnedPlaylists
+    val sortedShelf = if (onTogglePin != null) {
+        shelf.sortedForLibrary(librarySort).pinnedFirst(pins)
+    } else {
+        // Pinning wins over the default order, but an explicit sort is a stronger,
+        // more deliberate signal than a pin and is left to reorder the whole grid,
+        // pinned cards included.
+        shelf.pinnedFirst(pins).sortedForLibrary(librarySort)
+    }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
         LazyVerticalGrid(
@@ -443,7 +597,10 @@ fun LibraryGridPage(
                     onClick = { onItemClick(item) },
                     onLongPress = { onItemLongPress(item) },
                     modifier = Modifier.fillMaxWidth(),
-                    isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                    isPinned = onTogglePin == null && item.browseId != null && item.browseId in pins,
+                    coverPin = onTogglePin?.let { toggle ->
+                        CoverPin(pinned = item.browseId in pins, onToggle = { toggle(item) })
+                    },
                 )
             }
         }
@@ -455,8 +612,8 @@ fun LibraryGridPage(
  * order they were pinned, leaving everything else in its existing order behind
  * them.
  *
- * A no-op on any shelf that isn't Playlists: [pinned] only ever holds playlist
- * browse ids, so an album or artist shelf never has a card that matches.
+ * A no-op on a shelf of some other kind: playlist pins and artist pins are kept
+ * apart, so neither matches a card on the other's shelf.
  */
 private fun HomeShelf.pinnedFirst(pinned: List<String>): HomeShelf {
     if (pinned.isEmpty()) return this
@@ -482,3 +639,5 @@ private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sor
 
 /** The library feed whose cards are the account's own — see [PlaylistShelf]. */
 private const val PLAYLISTS = YtMusicRepository.PLAYLISTS_SHELF
+private const val ARTISTS = YtMusicRepository.ARTISTS_SHELF
+private const val SUBSCRIPTIONS = YtMusicRepository.SUBSCRIPTIONS_SHELF

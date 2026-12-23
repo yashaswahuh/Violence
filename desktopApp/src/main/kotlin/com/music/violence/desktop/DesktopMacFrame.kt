@@ -1,9 +1,9 @@
 package com.music.violence.desktop
 
 import com.sun.jna.Callback
+import com.sun.jna.FunctionMapper
 import com.sun.jna.Library
 import com.sun.jna.Native
-import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
 import java.awt.Color
 import java.awt.Toolkit
@@ -18,10 +18,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object DesktopMacFrame {
 
     private val installed = AtomicBoolean(false)
+    @Volatile
     private var windowPtr: Pointer? = null
+    @Volatile
     private var effectViewPtr: Pointer? = null
     @Volatile
     private var currentBackdropKind: Int = 0
+    @Volatile
+    private var currentMaximized: Boolean = false
+    private val dragStartedResult = AtomicBoolean(false)
 
     private interface LibObjC : Library {
         fun objc_getClass(name: String): Pointer?
@@ -31,8 +36,43 @@ internal object DesktopMacFrame {
         fun class_addMethod(cls: Pointer, name: Pointer, imp: Callback, types: String): Boolean
     }
 
+    /**
+     * Non-variadic JNA bindings for `objc_msgSend` so Apple Silicon ARM64 passes Double/Boolean/Long
+     * in the proper registers rather than variadic stack slots.
+     */
+    private interface ObjCMsgSend : Library {
+        fun msgSendPtr(self: Pointer, sel: Pointer): Pointer?
+        fun msgSendPtrPtr(self: Pointer, sel: Pointer, arg1: Pointer?): Pointer?
+        fun msgSendPtrLong(self: Pointer, sel: Pointer, arg1: Long): Pointer?
+        fun msgSendPtrStr(self: Pointer, sel: Pointer, arg1: String): Pointer?
+        fun msgSendBool(self: Pointer, sel: Pointer): Byte
+        fun msgSendBoolPtr(self: Pointer, sel: Pointer, arg1: Pointer): Byte
+        fun msgSendLong(self: Pointer, sel: Pointer): Long
+        fun msgSendVoid(self: Pointer, sel: Pointer)
+        fun msgSendVoidPtr(self: Pointer, sel: Pointer, arg1: Pointer?)
+        fun msgSendVoidBool(self: Pointer, sel: Pointer, arg1: Boolean)
+        fun msgSendVoidLong(self: Pointer, sel: Pointer, arg1: Long)
+        fun msgSendVoidDouble(self: Pointer, sel: Pointer, arg1: Double)
+        fun msgSendVoidPtrLongPtr(self: Pointer, sel: Pointer, arg1: Pointer, arg2: Long, arg3: Pointer?)
+        fun msgSendPerformOnMain(
+            self: Pointer,
+            sel: Pointer,
+            actionSel: Pointer,
+            target: Pointer,
+            arg: Pointer?,
+            waitUntilDone: Boolean,
+        )
+        fun msgSendPerformSelectorOnMain(
+            self: Pointer,
+            sel: Pointer,
+            actionSel: Pointer,
+            arg: Pointer?,
+            waitUntilDone: Boolean,
+        )
+    }
+
     private interface ActionCallback : Callback {
-        fun invoke(self: Pointer, _cmd: Pointer, arg: Pointer)
+        fun invoke(self: Pointer, _cmd: Pointer, arg: Pointer?)
     }
 
     private val objc: LibObjC? by lazy {
@@ -40,14 +80,20 @@ internal object DesktopMacFrame {
         else runCatching { Native.load("objc", LibObjC::class.java) }.getOrNull()
     }
 
-    private val msgSend by lazy {
+    private val msgSend: ObjCMsgSend? by lazy {
         if (!DesktopPlatform.isMac) null
-        else runCatching { NativeLibrary.getInstance("objc").getFunction("objc_msgSend") }.getOrNull()
+        else runCatching {
+            Native.load(
+                "objc",
+                ObjCMsgSend::class.java,
+                mapOf(Library.OPTION_FUNCTION_MAPPER to FunctionMapper { _, _ -> "objc_msgSend" }),
+            )
+        }.getOrNull()
     }
 
     // Keep strong references to callbacks so they are not garbage collected by JNA
     private val callbackRef = object : ActionCallback {
-        override fun invoke(self: Pointer, _cmd: Pointer, arg: Pointer) {
+        override fun invoke(self: Pointer, _cmd: Pointer, arg: Pointer?) {
             runCatching {
                 applyNativeBackdropOnMainThread(currentBackdropKind)
             }.onFailure {
@@ -57,12 +103,32 @@ internal object DesktopMacFrame {
     }
 
     private val activateCallbackRef = object : ActionCallback {
-        override fun invoke(self: Pointer, _cmd: Pointer, arg: Pointer) {
+        override fun invoke(self: Pointer, _cmd: Pointer, arg: Pointer?) {
             runCatching {
                 activateAppOnMainThread()
             }.onFailure {
                 DesktopTrackLog.log("DesktopMacFrame activate main thread error: ${it.message}")
             }
+        }
+    }
+
+    private val cornerRadiusCallbackRef = object : ActionCallback {
+        override fun invoke(self: Pointer, _cmd: Pointer, arg: Pointer?) {
+            runCatching {
+                applyCornerRadiusOnMainThread(currentMaximized)
+            }.onFailure {
+                DesktopTrackLog.log("DesktopMacFrame corner radius main thread error: ${it.message}")
+            }
+        }
+    }
+
+    private val startDragCallbackRef = object : ActionCallback {
+        override fun invoke(self: Pointer, _cmd: Pointer, arg: Pointer?) {
+            val started = runCatching { startDragOnMainThread() }.getOrElse {
+                DesktopTrackLog.log("DesktopMacFrame drag main thread error: ${it.message}")
+                false
+            }
+            dragStartedResult.set(started)
         }
     }
 
@@ -74,12 +140,24 @@ internal object DesktopMacFrame {
         objc?.sel_registerName("performOnMainThread:on:withObject:waitUntilDone:")
     }
 
+    private val selPerformSelectorOnMain: Pointer? by lazy {
+        objc?.sel_registerName("performSelectorOnMainThread:withObject:waitUntilDone:")
+    }
+
     private val selApplyBackdrop: Pointer? by lazy {
         objc?.sel_registerName("applyBackdrop:")
     }
 
     private val selActivateApp: Pointer? by lazy {
         objc?.sel_registerName("activateApp:")
+    }
+
+    private val selUpdateCornerRadius: Pointer? by lazy {
+        objc?.sel_registerName("updateCornerRadius:")
+    }
+
+    private val selStartDrag: Pointer? by lazy {
+        objc?.sel_registerName("startDrag:")
     }
 
     private val threadUtilities: Pointer? by lazy {
@@ -95,16 +173,16 @@ internal object DesktopMacFrame {
         var cls = o.objc_getClass(clsName)
         if (cls == null) {
             cls = o.objc_allocateClassPair(nsObjectClass, clsName, 0L) ?: return null
-            val sel = o.sel_registerName("applyBackdrop:")
-            o.class_addMethod(cls, sel, callbackRef, "v@:@")
-            val selActivate = o.sel_registerName("activateApp:")
-            o.class_addMethod(cls, selActivate, activateCallbackRef, "v@:@")
+            o.class_addMethod(cls, o.sel_registerName("applyBackdrop:"), callbackRef, "v@:@")
+            o.class_addMethod(cls, o.sel_registerName("activateApp:"), activateCallbackRef, "v@:@")
+            o.class_addMethod(cls, o.sel_registerName("updateCornerRadius:"), cornerRadiusCallbackRef, "v@:@")
+            o.class_addMethod(cls, o.sel_registerName("startDrag:"), startDragCallbackRef, "v@:@")
             o.objc_registerClassPair(cls)
         }
         val selAlloc = o.sel_registerName("alloc")
         val selInit = o.sel_registerName("init")
-        val alloc = send.invokePointer(arrayOf(cls, selAlloc)) ?: return null
-        return send.invokePointer(arrayOf(alloc, selInit))
+        val alloc = send.msgSendPtr(cls, selAlloc) ?: return null
+        return send.msgSendPtr(alloc, selInit)
     }
 
     private fun isMainThread(): Boolean {
@@ -113,41 +191,23 @@ internal object DesktopMacFrame {
         val nsThreadClass = o.objc_getClass("NSThread") ?: return false
         val selIsMainThread = o.sel_registerName("isMainThread")
         return runCatching {
-            send.invoke(Boolean::class.java, arrayOf(nsThreadClass, selIsMainThread)) as? Boolean
-        }.getOrDefault(false) ?: false
+            send.msgSendBool(nsThreadClass, selIsMainThread) != 0.toByte()
+        }.getOrDefault(false)
     }
 
-    private fun dispatchToMainThread() {
-        val tu = threadUtilities ?: return
-        val helper = helperInstance ?: return
-        val selPerform = selPerformOnMain ?: return
-        val selAction = selApplyBackdrop ?: return
-        val send = msgSend ?: return
-        send.invoke(arrayOf(tu, selPerform, selAction, helper, helper, false))
-    }
-
-    private fun dispatchActivateToMainThread() {
-        val tu = threadUtilities ?: run {
-            activateAppOnMainThread()
-            return
+    private fun runOnMainThread(selector: Pointer?, waitUntilDone: Boolean = false): Boolean {
+        val send = msgSend ?: return false
+        val helper = helperInstance ?: return false
+        val selAction = selector ?: return false
+        val tu = threadUtilities
+        val selPerform = selPerformOnMain
+        if (tu != null && selPerform != null) {
+            send.msgSendPerformOnMain(tu, selPerform, selAction, helper, helper, waitUntilDone)
+            return true
         }
-        val helper = helperInstance ?: run {
-            activateAppOnMainThread()
-            return
-        }
-        val selPerform = selPerformOnMain ?: run {
-            activateAppOnMainThread()
-            return
-        }
-        val selAction = selActivateApp ?: run {
-            activateAppOnMainThread()
-            return
-        }
-        val send = msgSend ?: run {
-            activateAppOnMainThread()
-            return
-        }
-        send.invoke(arrayOf(tu, selPerform, selAction, helper, helper, false))
+        val selNsPerform = selPerformSelectorOnMain ?: return false
+        send.msgSendPerformSelectorOnMain(helper, selNsPerform, selAction, helper, waitUntilDone)
+        return true
     }
 
     internal fun isObjcAvailable(): Boolean {
@@ -164,8 +224,8 @@ internal object DesktopMacFrame {
         val nsWindowClass = o.objc_getClass("NSWindow") ?: return false
         val selIsKindOfClass = o.sel_registerName("isKindOfClass:")
         return runCatching {
-            send.invoke(Boolean::class.java, arrayOf(ptr, selIsKindOfClass, nsWindowClass)) as? Boolean
-        }.getOrDefault(false) ?: false
+            send.msgSendBoolPtr(ptr, selIsKindOfClass, nsWindowClass) != 0.toByte()
+        }.getOrDefault(false)
     }
 
     private fun toNSWindow(handle: Pointer): Pointer {
@@ -175,13 +235,13 @@ internal object DesktopMacFrame {
 
         val selNsWindow = o.sel_registerName("nsWindow")
         val winFromNsWindow = runCatching {
-            send.invokePointer(arrayOf(handle, selNsWindow))
+            send.msgSendPtr(handle, selNsWindow)
         }.getOrNull()
         if (winFromNsWindow != null && isNSWindow(winFromNsWindow)) return winFromNsWindow
 
         val selWindow = o.sel_registerName("window")
         val winFromWindow = runCatching {
-            send.invokePointer(arrayOf(handle, selWindow))
+            send.msgSendPtr(handle, selWindow)
         }.getOrNull()
         if (winFromWindow != null && isNSWindow(winFromWindow)) return winFromWindow
 
@@ -193,23 +253,23 @@ internal object DesktopMacFrame {
         val send = msgSend ?: return null
         val nsAppClass = o.objc_getClass("NSApplication") ?: return null
         val selSharedApp = o.sel_registerName("sharedApplication")
-        val app = send.invokePointer(arrayOf(nsAppClass, selSharedApp)) ?: return null
+        val app = send.msgSendPtr(nsAppClass, selSharedApp) ?: return null
 
         val selKeyWindow = o.sel_registerName("keyWindow")
-        val keyWin = send.invokePointer(arrayOf(app, selKeyWindow))
+        val keyWin = send.msgSendPtr(app, selKeyWindow)
         if (keyWin != null && isNSWindow(keyWin)) return keyWin
 
         val selMainWindow = o.sel_registerName("mainWindow")
-        val mainWin = send.invokePointer(arrayOf(app, selMainWindow))
+        val mainWin = send.msgSendPtr(app, selMainWindow)
         if (mainWin != null && isNSWindow(mainWin)) return mainWin
 
         val selWindows = o.sel_registerName("windows")
-        val windows = send.invokePointer(arrayOf(app, selWindows)) ?: return null
+        val windows = send.msgSendPtr(app, selWindows) ?: return null
         val selCount = o.sel_registerName("count")
-        val count = (send.invoke(Long::class.java, arrayOf(windows, selCount)) as? Number)?.toLong() ?: 0L
+        val count = send.msgSendLong(windows, selCount)
         val selObjAtIndex = o.sel_registerName("objectAtIndex:")
         for (i in 0 until count) {
-            val win = send.invokePointer(arrayOf(windows, selObjAtIndex, i)) ?: continue
+            val win = send.msgSendPtrLong(windows, selObjAtIndex, i) ?: continue
             if (isNSWindow(win)) return win
         }
         return null
@@ -277,7 +337,7 @@ internal object DesktopMacFrame {
         if (isMainThread()) {
             runCatching { applyNativeBackdropOnMainThread(currentBackdropKind) }
         } else {
-            dispatchToMainThread()
+            runOnMainThread(selApplyBackdrop)
         }
         DesktopTrackLog.log("DesktopMacFrame: installed successfully on NSWindow $nsWindow")
         return true
@@ -286,29 +346,39 @@ internal object DesktopMacFrame {
     /** Applies or removes the NSVisualEffectView native backdrop blur. */
     fun setBackdrop(nativeKind: Int): Boolean {
         if (!DesktopPlatform.isMac) return false
+        if (!installed.get() || windowPtr == null) return false
         currentBackdropKind = nativeKind
-        if (isMainThread()) {
+        return if (isMainThread()) {
             runCatching {
                 applyNativeBackdropOnMainThread(nativeKind)
             }.onFailure {
                 DesktopTrackLog.log("DesktopMacFrame error: ${it.message}")
-            }
+            }.getOrDefault(false)
         } else {
-            dispatchToMainThread()
+            runOnMainThread(selApplyBackdrop)
         }
-        return true
     }
 
     /** Adjusts the vibrancy view corner radius to match the Compose window placement. */
     fun updateCornerRadius(maximized: Boolean) {
         if (!DesktopPlatform.isMac) return
+        currentMaximized = maximized
+        if (effectViewPtr == null) return
+        if (isMainThread()) {
+            runCatching { applyCornerRadiusOnMainThread(maximized) }
+        } else {
+            runOnMainThread(selUpdateCornerRadius)
+        }
+    }
+
+    private fun applyCornerRadiusOnMainThread(maximized: Boolean) {
         val o = objc ?: return
         val send = msgSend ?: return
         val view = effectViewPtr ?: return
         val selLayer = o.sel_registerName("layer")
-        val layer = send.invokePointer(arrayOf(view, selLayer)) ?: return
+        val layer = send.msgSendPtr(view, selLayer) ?: return
         val selSetCornerRadius = o.sel_registerName("setCornerRadius:")
-        send.invoke(arrayOf(layer, selSetCornerRadius, if (maximized) 0.0 else 10.0))
+        send.msgSendVoidDouble(layer, selSetCornerRadius, if (maximized) 0.0 else 10.0)
     }
 
     /**
@@ -317,6 +387,14 @@ internal object DesktopMacFrame {
      */
     fun startDrag(): Boolean {
         if (!DesktopPlatform.isMac) return false
+        if (!installed.get() || windowPtr == null) return false
+        if (isMainThread()) return startDragOnMainThread()
+        dragStartedResult.set(false)
+        if (!runOnMainThread(selStartDrag, waitUntilDone = true)) return false
+        return dragStartedResult.get()
+    }
+
+    private fun startDragOnMainThread(): Boolean {
         val o = objc ?: return false
         val send = msgSend ?: return false
         val nsWindow = windowPtr ?: return false
@@ -324,13 +402,13 @@ internal object DesktopMacFrame {
         return runCatching {
             val nsAppClass = o.objc_getClass("NSApplication") ?: return false
             val selSharedApp = o.sel_registerName("sharedApplication")
-            val app = send.invokePointer(arrayOf(nsAppClass, selSharedApp)) ?: return false
+            val app = send.msgSendPtr(nsAppClass, selSharedApp) ?: return false
             val selCurrentEvent = o.sel_registerName("currentEvent")
-            val event = send.invokePointer(arrayOf(app, selCurrentEvent))
+            val event = send.msgSendPtr(app, selCurrentEvent)
             if (event == null || event == Pointer.NULL) return false
 
             val selPerformDrag = o.sel_registerName("performWindowDragWithEvent:")
-            send.invoke(arrayOf(nsWindow, selPerformDrag, event))
+            send.msgSendVoidPtr(nsWindow, selPerformDrag, event)
             true
         }.getOrDefault(false)
     }
@@ -344,7 +422,9 @@ internal object DesktopMacFrame {
         if (isMainThread()) {
             runCatching { activateAppOnMainThread() }
         } else {
-            dispatchActivateToMainThread()
+            if (!runOnMainThread(selActivateApp)) {
+                DesktopTrackLog.log("DesktopMacFrame.activateApp: unable to dispatch to macOS main thread")
+            }
         }
     }
 
@@ -356,27 +436,27 @@ internal object DesktopMacFrame {
         runCatching {
             val nsAppClass = o.objc_getClass("NSApplication") ?: return
             val selSharedApp = o.sel_registerName("sharedApplication")
-            val app = send.invokePointer(arrayOf(nsAppClass, selSharedApp)) ?: return
+            val app = send.msgSendPtr(nsAppClass, selSharedApp) ?: return
 
             // 1. Activate application (bring app process to foreground over other applications)
             val selActivate = o.sel_registerName("activateIgnoringOtherApps:")
-            send.invoke(arrayOf(app, selActivate, true))
+            send.msgSendVoidBool(app, selActivate, true)
 
             // 2. Unminimize window if miniaturized
             val selIsMiniaturized = o.sel_registerName("isMiniaturized")
-            val isMini = (send.invoke(Boolean::class.java, arrayOf(nsWindow, selIsMiniaturized)) as? Boolean) ?: false
+            val isMini = send.msgSendBool(nsWindow, selIsMiniaturized) != 0.toByte()
             if (isMini) {
                 val selDeminiaturize = o.sel_registerName("deminiaturize:")
-                send.invoke(arrayOf(nsWindow, selDeminiaturize, Pointer.NULL))
+                send.msgSendVoidPtr(nsWindow, selDeminiaturize, Pointer.NULL)
             }
 
             // 3. Make key and order front
             val selMakeKeyAndOrderFront = o.sel_registerName("makeKeyAndOrderFront:")
-            send.invoke(arrayOf(nsWindow, selMakeKeyAndOrderFront, Pointer.NULL))
+            send.msgSendVoidPtr(nsWindow, selMakeKeyAndOrderFront, Pointer.NULL)
 
             // 4. Invalidate window shadow so it redraws cleanly
             val selInvalidateShadow = o.sel_registerName("invalidateShadow")
-            send.invoke(arrayOf(nsWindow, selInvalidateShadow))
+            send.msgSendVoid(nsWindow, selInvalidateShadow)
 
             DesktopTrackLog.log("DesktopMacFrame: activateApp executed successfully on $nsWindow")
         }.onFailure {
@@ -394,8 +474,8 @@ internal object DesktopMacFrame {
             val nsStringClass = o.objc_getClass("NSString") ?: return
             val selStringWithUtf8 = o.sel_registerName("stringWithUTF8String:")
             val selAppearanceNamed = o.sel_registerName("appearanceNamed:")
-            val darkAquaStr = send.invokePointer(arrayOf(nsStringClass, selStringWithUtf8, "NSAppearanceNameDarkAqua")) ?: return
-            val darkAppearance = send.invokePointer(arrayOf(nsAppearanceClass, selAppearanceNamed, darkAquaStr)) ?: return
+            val darkAquaStr = send.msgSendPtrStr(nsStringClass, selStringWithUtf8, "NSAppearanceNameDarkAqua") ?: return
+            val darkAppearance = send.msgSendPtrPtr(nsAppearanceClass, selAppearanceNamed, darkAquaStr) ?: return
 
             val selSetAppearance = o.sel_registerName("setAppearance:")
 
@@ -403,18 +483,18 @@ internal object DesktopMacFrame {
             val nsAppClass = o.objc_getClass("NSApplication")
             if (nsAppClass != null) {
                 val selSharedApp = o.sel_registerName("sharedApplication")
-                val app = send.invokePointer(arrayOf(nsAppClass, selSharedApp))
+                val app = send.msgSendPtr(nsAppClass, selSharedApp)
                 if (app != null && app != Pointer.NULL) {
-                    send.invoke(arrayOf(app, selSetAppearance, darkAppearance))
+                    send.msgSendVoidPtr(app, selSetAppearance, darkAppearance)
                 }
             }
 
             // 2. Enforce dark mode on the window
-            send.invoke(arrayOf(nsWindow, selSetAppearance, darkAppearance))
+            send.msgSendVoidPtr(nsWindow, selSetAppearance, darkAppearance)
 
             // 3. Enforce dark mode on the vibrancy view
             if (effectView != null && effectView != Pointer.NULL) {
-                send.invoke(arrayOf(effectView, selSetAppearance, darkAppearance))
+                send.msgSendVoidPtr(effectView, selSetAppearance, darkAppearance)
             }
             DesktopTrackLog.log("DesktopMacFrame: enforced NSAppearanceNameDarkAqua")
         }.onFailure {
@@ -422,26 +502,26 @@ internal object DesktopMacFrame {
         }
     }
 
-    private fun ensureWindowAndEffectView(o: LibObjC, send: com.sun.jna.Function, nsWindow: Pointer): Pointer? {
+    private fun ensureWindowAndEffectView(o: LibObjC, send: ObjCMsgSend, nsWindow: Pointer): Pointer? {
         if (!windowConfigured) {
             val selSetOpaque = o.sel_registerName("setOpaque:")
-            send.invoke(arrayOf(nsWindow, selSetOpaque, false))
+            send.msgSendVoidBool(nsWindow, selSetOpaque, false)
 
             val nsColorClass = o.objc_getClass("NSColor")
             if (nsColorClass != null) {
                 val selClearColor = o.sel_registerName("clearColor")
-                val clearColor = send.invokePointer(arrayOf(nsColorClass, selClearColor))
+                val clearColor = send.msgSendPtr(nsColorClass, selClearColor)
                 if (clearColor != null) {
                     val selSetBackgroundColor = o.sel_registerName("setBackgroundColor:")
-                    send.invoke(arrayOf(nsWindow, selSetBackgroundColor, clearColor))
+                    send.msgSendVoidPtr(nsWindow, selSetBackgroundColor, clearColor)
                 }
             }
 
             val selSetHasShadow = o.sel_registerName("setHasShadow:")
-            send.invoke(arrayOf(nsWindow, selSetHasShadow, true))
+            send.msgSendVoidBool(nsWindow, selSetHasShadow, true)
 
             val selInvalidateShadow = o.sel_registerName("invalidateShadow")
-            send.invoke(arrayOf(nsWindow, selInvalidateShadow))
+            send.msgSendVoid(nsWindow, selInvalidateShadow)
 
             windowConfigured = true
         }
@@ -449,13 +529,13 @@ internal object DesktopMacFrame {
         effectViewPtr?.let { return it }
 
         val selContentView = o.sel_registerName("contentView")
-        val contentView = send.invokePointer(arrayOf(nsWindow, selContentView)) ?: run {
+        val contentView = send.msgSendPtr(nsWindow, selContentView) ?: run {
             DesktopTrackLog.log("DesktopMacFrame: contentView is null")
             return null
         }
 
         val selSuperview = o.sel_registerName("superview")
-        val superview = send.invokePointer(arrayOf(contentView, selSuperview)) ?: contentView
+        val superview = send.msgSendPtr(contentView, selSuperview) ?: contentView
 
         val effectClass = o.objc_getClass("NSVisualEffectView") ?: run {
             DesktopTrackLog.log("DesktopMacFrame: NSVisualEffectView class not found")
@@ -463,39 +543,39 @@ internal object DesktopMacFrame {
         }
         val selAlloc = o.sel_registerName("alloc")
         val selInit = o.sel_registerName("init")
-        val alloc = send.invokePointer(arrayOf(effectClass, selAlloc)) ?: return null
-        val view = send.invokePointer(arrayOf(alloc, selInit)) ?: return null
+        val alloc = send.msgSendPtr(effectClass, selAlloc) ?: return null
+        val view = send.msgSendPtr(alloc, selInit) ?: return null
 
         val selSetTranslates = o.sel_registerName("setTranslatesAutoresizingMaskIntoConstraints:")
-        send.invoke(arrayOf(view, selSetTranslates, false))
+        send.msgSendVoidBool(view, selSetTranslates, false)
 
         // NSVisualEffectBlendingModeBehindWindow = 0
         val selSetBlending = o.sel_registerName("setBlendingMode:")
-        send.invoke(arrayOf(view, selSetBlending, 0L))
+        send.msgSendVoidLong(view, selSetBlending, 0L)
 
         // NSVisualEffectStateActive = 1
         val selSetState = o.sel_registerName("setState:")
-        send.invoke(arrayOf(view, selSetState, 1L))
+        send.msgSendVoidLong(view, selSetState, 1L)
 
         // Mask corners to match Compose's 10.dp rounded corners
         val selSetWantsLayer = o.sel_registerName("setWantsLayer:")
-        send.invoke(arrayOf(view, selSetWantsLayer, true))
+        send.msgSendVoidBool(view, selSetWantsLayer, true)
         val selLayer = o.sel_registerName("layer")
-        val layer = send.invokePointer(arrayOf(view, selLayer))
+        val layer = send.msgSendPtr(view, selLayer)
         if (layer != null && layer != Pointer.NULL) {
             val selSetCornerRadius = o.sel_registerName("setCornerRadius:")
             val selSetMasksToBounds = o.sel_registerName("setMasksToBounds:")
-            val radius = if (DesktopWindowMode.maximized.value) 0.0 else 10.0
-            send.invoke(arrayOf(layer, selSetCornerRadius, radius))
-            send.invoke(arrayOf(layer, selSetMasksToBounds, true))
+            val radius = if (currentMaximized || DesktopWindowMode.maximized.value) 0.0 else 10.0
+            send.msgSendVoidDouble(layer, selSetCornerRadius, radius)
+            send.msgSendVoidBool(layer, selSetMasksToBounds, true)
         }
 
         // Add behind AWTView (in superview if available, else below contentView)
         val selAddSubview = o.sel_registerName("addSubview:positioned:relativeTo:")
         if (superview != contentView) {
-            send.invoke(arrayOf(superview, selAddSubview, view, -1L, contentView))
+            send.msgSendVoidPtrLongPtr(superview, selAddSubview, view, -1L, contentView)
         } else {
-            send.invoke(arrayOf(contentView, selAddSubview, view, -1L, null))
+            send.msgSendVoidPtrLongPtr(contentView, selAddSubview, view, -1L, null)
         }
 
         pinConstraints(view, contentView)
@@ -505,28 +585,29 @@ internal object DesktopMacFrame {
         return view
     }
 
-    private fun applyNativeBackdropOnMainThread(nativeKind: Int) {
-        val o = objc ?: return
-        val send = msgSend ?: return
-        val nsWindow = windowPtr ?: return
+    private fun applyNativeBackdropOnMainThread(nativeKind: Int): Boolean {
+        val o = objc ?: return false
+        val send = msgSend ?: return false
+        val nsWindow = windowPtr ?: return false
 
-        val effectView = ensureWindowAndEffectView(o, send, nsWindow) ?: return
+        val effectView = ensureWindowAndEffectView(o, send, nsWindow) ?: return false
 
         val selSetHidden = o.sel_registerName("setHidden:")
         val selSetMaterial = o.sel_registerName("setMaterial:")
 
         if (nativeKind == 0) { // OFF
-            send.invoke(arrayOf(effectView, selSetHidden, true))
+            send.msgSendVoidBool(effectView, selSetHidden, true)
             DesktopTrackLog.log("DesktopMacFrame: backdrop set to OFF (hidden=true)")
         } else {
             // macOS Materials:
             // MICA (2) -> NSVisualEffectMaterialSidebar (7)
             // ACRYLIC (3) -> NSVisualEffectMaterialHUDWindow (13)
             val material = if (nativeKind == 2) 7L else 13L
-            send.invoke(arrayOf(effectView, selSetMaterial, material))
-            send.invoke(arrayOf(effectView, selSetHidden, false))
+            send.msgSendVoidLong(effectView, selSetMaterial, material)
+            send.msgSendVoidBool(effectView, selSetHidden, false)
             DesktopTrackLog.log("DesktopMacFrame: backdrop applied material $material (nativeKind $nativeKind)")
         }
+        return true
     }
 
     private fun pinConstraints(view: Pointer, target: Pointer) {
@@ -541,10 +622,10 @@ internal object DesktopMacFrame {
         val selSetActive = o.sel_registerName("setActive:")
 
         listOf(selLeading, selTrailing, selTop, selBottom).forEach { anchorSel ->
-            val vAnchor = send.invokePointer(arrayOf(view, anchorSel)) ?: return@forEach
-            val tAnchor = send.invokePointer(arrayOf(target, anchorSel)) ?: return@forEach
-            val constraint = send.invokePointer(arrayOf(vAnchor, selConstraintEqualTo, tAnchor)) ?: return@forEach
-            send.invoke(arrayOf(constraint, selSetActive, true))
+            val vAnchor = send.msgSendPtr(view, anchorSel) ?: return@forEach
+            val tAnchor = send.msgSendPtr(target, anchorSel) ?: return@forEach
+            val constraint = send.msgSendPtrPtr(vAnchor, selConstraintEqualTo, tAnchor) ?: return@forEach
+            send.msgSendVoidBool(constraint, selSetActive, true)
         }
     }
 }

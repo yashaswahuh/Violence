@@ -1,5 +1,6 @@
 package com.music.violence.ui.components
 
+import com.music.violence.ui.eglass.glassRise
 import com.music.violence.ui.violencestyle.violenceGlassRim
 import com.music.violence.ui.violencestyle.violenceButtonColor
 import com.music.violence.ui.violencestyle.violencePanelSolid
@@ -94,7 +95,7 @@ fun GlassAlertDialog(
         GlassSurface(
             shape = shape,
             plainColor = containerColor,
-            modifier = Modifier.sizeIn(minWidth = 280.dp, maxWidth = 560.dp),
+            modifier = Modifier.sizeIn(minWidth = 280.dp, maxWidth = 560.dp).glassRise(),
         ) {
             Column(Modifier.padding(24.dp)) {
                 icon?.let {

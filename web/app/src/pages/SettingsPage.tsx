@@ -81,6 +81,8 @@ export default function SettingsPage() {
     setAccentSource: setViolenceStyleAccentSource,
     setHeadingFont: setViolenceStyleHeadingFont,
     setReduceTransparency: setViolenceStyleReduceTransparency,
+    setPixelfall: setPixelfallEnabled,
+    setPixelfallTrueColors: setPixelfallTrueColors,
   } = useViolenceStyle.getState();
   const [lyrics, setLyrics] = useState(false);
   const present = extension.state === 'present';
@@ -100,7 +102,21 @@ export default function SettingsPage() {
         <h2 className={settingsUi.sectionHeader}>Appearance</h2>
         <section className={settingsUi.group}>
           <Toggle
-            label="Violence Style"
+            label="Pixelfall"
+            detail="Animated pixel-dithered visualizer curtains and glowing gradient backdrop driven by song accents."
+            checked={violenceStyle.pixelfall}
+            onChange={setPixelfallEnabled}
+          />
+          {violenceStyle.pixelfall && (
+            <Toggle
+              label="True song-art colours"
+              detail="Build all five gradient stops directly from each cover's prominent swatches instead of preset-leaning harmonies."
+              checked={violenceStyle.pixelfallTrueColors}
+              onChange={setPixelfallTrueColors}
+            />
+          )}
+          <Toggle
+            label="Floating Glows"
             detail="Luminous dark skin with accent glow, typography and glass surfaces."
             checked={violenceStyle.enabled}
             onChange={setViolenceStyleEnabled}
@@ -325,16 +341,7 @@ export default function SettingsPage() {
         <section className={settingsUi.group}>
           <div className={`${settingsUi.row} flex-col !items-start gap-1`}>
             <p className="type-body text-primary">
-              Violence Music is a fork of{' '}
-              <a
-                href="https://github.com/kushagrasinghx/BitChord"
-                target="_blank"
-                rel="noreferrer"
-                className="text-key underline hover:opacity-80"
-              >
-                BitChord
-              </a>{' '}
-              , created by Kushagra Singh. It builds on BitChord’s open-source foundation with its own changes and features.
+              Violence Music is a fork of BitChord. It builds on BitChord’s open-source foundation with its own changes and features.
             </p>
             <p className="type-callout text-secondary">
               Licensed under GPL-3.0. Modified from October 30, 2026. Not endorsed by YouTube, Google, Spotify, Last.fm, or Apple. UI inspired by Apple Music.

@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import com.music.violence.ui.eglass.Slider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -44,7 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.violence.R
-import androidx.compose.material3.TextButton
+import com.music.violence.ui.eglass.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +53,7 @@ import com.music.violence.ui.components.GlassAlertDialog
 import com.music.violence.ui.components.IosSwitch
 import com.music.violence.ui.components.PillSegmentedControl
 import com.music.violence.ui.components.lightweightLiquidGlass
+import com.music.violence.ui.icons.SfIcons
 import com.music.violence.ui.screens.SettingsRow
 
 private val RowInset = 16.dp
@@ -111,28 +112,12 @@ fun ViolenceStyleSettingsBlock() {
     }
 }
 
+/** How the background moves and where its colour comes from: Violence Style and Pixelfall both follow these. */
 @Composable
-private fun ViolenceStyleOptions() {
-    val background by ViolenceStyleSettings.background.collectAsStateWithLifecycle()
+private fun MotionAndColourOptions() {
     val motion by ViolenceStyleSettings.motion.collectAsStateWithLifecycle()
     val intensity by ViolenceStyleSettings.intensity.collectAsStateWithLifecycle()
     val source by ViolenceStyleSettings.accentSource.collectAsStateWithLifecycle()
-    val headingFont by ViolenceStyleSettings.headingFont.collectAsStateWithLifecycle()
-    val forcedTransparency by ViolenceStyleSettings.reduceTransparency.collectAsStateWithLifecycle()
-    val detailGlow by ViolenceStyleSettings.detailGlow.collectAsStateWithLifecycle()
-    val accountLiquidGlass by ViolenceStyleSettings.accountLiquidGlass.collectAsStateWithLifecycle()
-    val fullCoverPages by ViolenceStyleSettings.fullCoverPages.collectAsStateWithLifecycle()
-    val automixCover by ViolenceStyleSettings.automixCoverAnimation.collectAsStateWithLifecycle()
-    val lyricsQuote by ViolenceStyleSettings.lyricsQuoteCard.collectAsStateWithLifecycle()
-    val style = LocalViolenceStyle.current
-
-    OptionDivider()
-    ChoiceRow(
-        title = stringResource(R.string.vs_background),
-        options = StyleBackground.entries.map { stringResource(it.labelRes()) },
-        selected = background.ordinal,
-        onSelect = { ViolenceStyleSettings.setBackground(StyleBackground.entries[it]) },
-    )
     ChoiceRow(
         title = stringResource(R.string.vs_motion),
         options = StyleMotion.entries.map { stringResource(it.labelRes()) },
@@ -152,6 +137,28 @@ private fun ViolenceStyleOptions() {
         onSelect = { ViolenceStyleSettings.setAccentSource(StyleAccentSource.entries[it]) },
     )
     if (source == StyleAccentSource.CUSTOM) CustomColorPicker()
+}
+
+@Composable
+private fun ViolenceStyleOptions() {
+    val background by ViolenceStyleSettings.background.collectAsStateWithLifecycle()
+    val headingFont by ViolenceStyleSettings.headingFont.collectAsStateWithLifecycle()
+    val forcedTransparency by ViolenceStyleSettings.reduceTransparency.collectAsStateWithLifecycle()
+    val detailGlow by ViolenceStyleSettings.detailGlow.collectAsStateWithLifecycle()
+    val accountLiquidGlass by ViolenceStyleSettings.accountLiquidGlass.collectAsStateWithLifecycle()
+    val fullCoverPages by ViolenceStyleSettings.fullCoverPages.collectAsStateWithLifecycle()
+    val automixCover by ViolenceStyleSettings.automixCoverAnimation.collectAsStateWithLifecycle()
+    val lyricsQuote by ViolenceStyleSettings.lyricsQuoteCard.collectAsStateWithLifecycle()
+    val style = LocalViolenceStyle.current
+
+    OptionDivider()
+    ChoiceRow(
+        title = stringResource(R.string.vs_background),
+        options = StyleBackground.entries.map { stringResource(it.labelRes()) },
+        selected = background.ordinal,
+        onSelect = { ViolenceStyleSettings.setBackground(StyleBackground.entries[it]) },
+    )
+    MotionAndColourOptions()
     ChoiceRow(
         title = stringResource(R.string.vs_heading_font),
         options = StyleHeadingFont.entries.map { stringResource(it.labelRes()) },
@@ -206,6 +213,39 @@ private fun ViolenceStyleOptions() {
         modifier = Modifier.padding(horizontal = RowInset, vertical = 8.dp),
     )
     ViolenceStylePreviewCard()
+}
+
+/**
+ * Pixelfall's toggle in Advanced & experimental options: activates the curved glow, falling
+ * colour streaks, and pixel-grain UI driven by song accents.
+ */
+@Composable
+fun PixelfallSettings() {
+    val pixelfall by ViolenceStyleSettings.pixelfall.collectAsStateWithLifecycle()
+    val framedArtwork by ViolenceStyleSettings.pixelfallFramedArtwork.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth()) {
+        SettingsRow(
+            icon = SfIcons.Appearance,
+            title = stringResource(R.string.pixelfall_title),
+            subtitle = stringResource(R.string.pixelfall_subtitle),
+            trailing = { IosSwitch(checked = pixelfall, onCheckedChange = ViolenceStyleSettings::setPixelfall) },
+            onClick = { ViolenceStyleSettings.setPixelfall(!pixelfall) },
+        )
+        if (pixelfall) {
+            SettingsRow(
+                title = stringResource(R.string.pixelfall_framed_artwork),
+                subtitle = stringResource(R.string.pixelfall_framed_artwork_subtitle),
+                trailing = {
+                    IosSwitch(
+                        checked = framedArtwork,
+                        onCheckedChange = ViolenceStyleSettings::setPixelfallFramedArtwork,
+                    )
+                },
+                onClick = { ViolenceStyleSettings.setPixelfallFramedArtwork(!framedArtwork) },
+            )
+            MotionAndColourOptions()
+        }
+    }
 }
 
 @Composable

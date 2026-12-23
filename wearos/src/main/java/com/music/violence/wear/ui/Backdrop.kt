@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.violence.wear.data.WearSettings
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -56,7 +59,24 @@ import kotlin.math.sin
  * the edge keep everything legible on any cover, bright ones included.
  */
 @Composable
-fun ArtBackdrop(blur: ImageBitmap?, colors: List<Color>, modifier: Modifier = Modifier) {
+fun ArtBackdrop(
+    blur: ImageBitmap?,
+    colors: List<Color>,
+    playing: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val pixelfall by WearSettings.pixelfallEnabled.collectAsStateWithLifecycle()
+    val trueColors by WearSettings.pixelfallTrueColors.collectAsStateWithLifecycle()
+    if (pixelfall) {
+        PixelfallWatchBackdrop(
+            colors = colors,
+            artworkBlur = blur,
+            playing = playing,
+            trueColors = trueColors,
+            modifier = modifier,
+        )
+        return
+    }
     Box(modifier.fillMaxSize().background(Color.Black)) {
         MeshBackground(colors)
         Crossfade(targetState = blur, animationSpec = tween(700), label = "backdrop") { art ->

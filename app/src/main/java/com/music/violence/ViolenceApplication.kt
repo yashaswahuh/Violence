@@ -61,13 +61,6 @@ class ViolenceApplication : Application(), SingletonImageLoader.Factory, Configu
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
-        com.music.violence.playback.autoeq.AutoEqDatabase.streamProvider = {
-            try {
-                assets.open("autoeq/autoeq_database.json.gz")
-            } catch (_: Throwable) {
-                null
-            }
-        }
         PlayerPlatform.install(AndroidPlayerHost(this))
         com.music.violence.ui.AppUi.install(com.music.violence.ui.AndroidAppUiHost)
         // The shared data layer (lyrics, the YouTube Music client) logs to
@@ -195,6 +188,8 @@ class ViolenceApplication : Application(), SingletonImageLoader.Factory, Configu
         // unclean exit it could have been left enabled, so make sure it is off.
         com.music.violence.nfc.NfcShareSession.ensureOff(this)
         ListenTogether.init(this)
+        // Online friends, if the user has turned them on. Needs the profile and the Jam address.
+        com.music.violence.data.friends.FriendsOnline.init(this)
         SearchHistory.init(this)
         LastPlayed.init(this)
         BoundedContextPersistence.init(this)

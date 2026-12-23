@@ -241,6 +241,29 @@ internal fun DesktopListenTogetherDialog(
                             busy = false
                         }
                     },
+                    onHandoff = {
+                        if (busy) return@PartyLanding
+                        busy = true
+                        localError = null
+                        scope.launch {
+                            DesktopListenTogether.createParty(nickname, 2, autoplayEnabled)
+                                .onSuccess { createdCode ->
+                                    val handoffUri = DesktopListenTogether.inviteUrl(createdCode)
+                                        .ifBlank { "violence://party/$createdCode" }
+                                    DesktopExternalLinks.copy(handoffUri)
+                                    DesktopPlayerHost.showMessage(
+                                        DesktopStrings.format(
+                                            "handoff_ready",
+                                            createdCode,
+                                            fallback = "Handoff ready · Code $createdCode",
+                                        ),
+                                    )
+                                    onShareJam?.invoke(createdCode)
+                                }
+                                .onFailure { localError = it.message }
+                            busy = false
+                        }
+                    },
                 )
             }
         }
@@ -276,6 +299,7 @@ private fun PartyLanding(
     error: String?,
     onCreate: () -> Unit,
     onPreview: () -> Unit,
+    onHandoff: () -> Unit = {},
     serverWaking: Boolean = false,
     stalledTrack: String? = null,
 ) {
@@ -348,6 +372,38 @@ private fun PartyLanding(
                         enabled = enabled && code.length == DesktopListenTogether.CODE_LENGTH,
                         onClick = onPreview,
                     )
+                }
+            }
+        }
+        if (signedIn && DesktopListenTogether.hasServer) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .desktopCardInset(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = !busy, onClick = onHandoff)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        tint = DesktopAccent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = DesktopStrings["handoff_title", "Continue on another device"],
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = DesktopStrings["handoff_subtitle", "Start a handoff link to pick up playback on Desktop or Web"],
+                            color = DesktopSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
         }

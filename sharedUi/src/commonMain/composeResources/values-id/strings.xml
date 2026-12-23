@@ -198,4 +198,14 @@
     <string name="search_library_empty">Cari lagu di folder Musik Lokal Anda.</string>
     <string name="search_library_hint">Lagu, Artis, dan Album</string>
     <string name="search_library_no_results">Tidak ada di Musik Lokal yang cocok dengan “%1$s”.</string>
+    <string name="radio">Radio</string>
+    <string name="radio_mixes">Mix untukmu</string>
+    <string name="radio_artist_stations">Stasiun artis</string>
+    <string name="radio_artist_label">Radio %1$s</string>
+    <string name="radio_song_stations">Dari yang baru kamu putar</string>
+    <string name="radio_genre_stations">Stasiun genre</string>
+    <string name="radio_sign_in">Masuk ke YouTube Music untuk stasiun dari kebiasaan dengarmu</string>
+    <string name="pin">Sematkan</string>
+    <string name="unpin">Lepas sematan</string>
+    <string name="library_no_playlists">Belum ada playlist. Ketuk + di atas untuk membuat atau mengimpor.</string>
 </resources>

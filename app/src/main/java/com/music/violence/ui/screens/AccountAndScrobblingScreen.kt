@@ -98,7 +98,11 @@ fun AccountAndScrobblingScreen(
                     onClick = onSwitchChannel,
                 )
                 FullWidthDivider()
-                DestructiveRow(label = stringResource(R.string.sign_out), onClick = onSignOut)
+                DestructiveRow(
+                    label = stringResource(R.string.sign_out),
+                    slideLabel = stringResource(R.string.eg_slide_sign_out),
+                    onClick = onSignOut,
+                )
             }
         }
 
@@ -118,6 +122,7 @@ fun AccountAndScrobblingScreen(
                 FullWidthDivider()
                 DestructiveRow(
                     label = stringResource(R.string.spotify_disconnect),
+                    slideLabel = stringResource(R.string.eg_slide_disconnect),
                     onClick = {
                         clearSpotifyWebSession()
                         AppSettings.setSpotifySpdcToken("")

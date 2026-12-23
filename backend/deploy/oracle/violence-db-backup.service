@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the Violence friends database
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=adm
+ExecStart=/opt/violence-jam/backup.sh

@@ -198,4 +198,14 @@
     <string name="search_library_empty">Szukaj utworów w folderze muzyki lokalnej.</string>
     <string name="search_library_hint">Utwory, wykonawcy i albumy</string>
     <string name="search_library_no_results">NIC w muzyce lokalnej nie pasuje do „%1$s”.</string>
+    <string name="radio">Radio</string>
+    <string name="radio_mixes">Składanki dla ciebie</string>
+    <string name="radio_artist_stations">Stacje wykonawców</string>
+    <string name="radio_artist_label">Radio: %1$s</string>
+    <string name="radio_song_stations">Z ostatnio odtwarzanych</string>
+    <string name="radio_genre_stations">Stacje gatunków</string>
+    <string name="radio_sign_in">Zaloguj się w YouTube Music, aby mieć stacje na podstawie tego, czego słuchasz</string>
+    <string name="pin">Przypnij</string>
+    <string name="unpin">Odepnij</string>
+    <string name="library_no_playlists">Nie ma jeszcze playlist. Dotknij + u góry, aby utworzyć lub zaimportować.</string>
 </resources>

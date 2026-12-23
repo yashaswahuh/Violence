@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { GRID, meshPalette, type Rgb } from '@/lib/meshPalette';
+import { useViolenceStyle } from '@/state/violenceStyle';
+import { PixelfallCanvas } from '@/components/style/PixelfallCanvas';
+import { useSongPixelfallPalette } from '@/components/style/usePixelfallPalette';
 
 /*
  * The 2D fallback's banding is broken up by a still film of grain (bg-grain).
@@ -202,8 +205,15 @@ function canvasRenderer(canvas: HTMLCanvasElement): Renderer | null {
  * each new track's colours, and draws nothing while the tab is hidden.
  */
 export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | null; playing: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const style = useViolenceStyle((s) => s.style);
   const still = useReducedMotion();
+  const pixelfallPalette = useSongPixelfallPalette(
+    style.pixelfall ? artworkUrl : null,
+    style.accentSource,
+    style.customColor,
+    style.pixelfallTrueColors,
+  );
+  const canvas = useRef<HTMLCanvasElement>(null);
   const animate = playing && !still;
   // A lost WebGL context remounts the canvas, which starts over with a fresh one.
   const [generation, setGeneration] = useState(0);
@@ -212,7 +222,7 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
   const state = useRef({ from: FALLBACK, to: FALLBACK, fadeStart: -Infinity, seconds: 0, wake: () => {} });
 
   useEffect(() => {
-    if (!artworkUrl) return;
+    if (style.pixelfall || !artworkUrl) return;
     let live = true;
     meshPalette(artworkUrl)
       .then((cells) => {
@@ -231,11 +241,11 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
     return () => {
       live = false;
     };
-  }, [artworkUrl]);
+  }, [artworkUrl, style.pixelfall]);
 
   useEffect(() => {
     const el = canvas.current;
-    if (!el) return;
+    if (style.pixelfall || !el) return;
     const renderer = fallback ? canvasRenderer(el) : webglRenderer(el);
     if (!renderer) {
       // No WebGL, or a shader it won't compile: a fresh canvas for the 2D version.
@@ -280,7 +290,21 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
       renderer.dispose();
       s.wake = () => {};
     };
-  }, [animate, generation, fallback]);
+  }, [animate, generation, fallback, style.pixelfall]);
+
+  if (style.pixelfall) {
+    return (
+      <div className="absolute inset-0 -z-1 overflow-hidden bg-[#05050a]" aria-hidden="true">
+        <PixelfallCanvas
+          palette={pixelfallPalette}
+          layout="player"
+          motion={still || style.motion === 'OFF' ? 'OFF' : style.motion}
+          intensity={style.intensity}
+          playing={playing}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className={backdrop} aria-hidden="true" data-fallback={fallback || undefined}>

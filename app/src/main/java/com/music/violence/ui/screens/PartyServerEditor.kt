@@ -1,5 +1,7 @@
 package com.music.violence.ui.screens
 
+import com.music.violence.ui.eglass.GlassToastType
+import com.music.violence.ui.eglass.AppToast
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,7 +81,7 @@ fun PartyServerEditor(hazeState: HazeState, onDismiss: () -> Unit) {
                         ServerConnectionState.Checking -> null
                     }
                     if (messageRes != null) {
-                        Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
+                        AppToast.show(context, context.getString(messageRes), Toast.LENGTH_SHORT)
                     }
                     onDismiss()
                 }
@@ -93,11 +95,12 @@ fun PartyServerEditor(hazeState: HazeState, onDismiss: () -> Unit) {
         scope.launch {
             ListenTogether.setCustomServerUrl("")
             busy = false
-            Toast.makeText(
+            AppToast.show(
                 context,
                 context.getString(R.string.listen_together_switched_to_default),
                 Toast.LENGTH_SHORT,
-            ).show()
+                type = GlassToastType.Success,
+            )
             onDismiss()
         }
     }

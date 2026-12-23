@@ -94,6 +94,7 @@ fun ThinSlider(
      * unplayed bar so the mix is visible before it arrives.
      */
     transitionWindow: ClosedFloatingPointRange<Float>? = null,
+    bestPartWindow: ClosedFloatingPointRange<Float>? = null,
     idleHeight: Dp = 7.dp,
     activeHeight: Dp = 12.dp,
     activeColor: Color = Color.White.copy(alpha = 0.92f),
@@ -194,6 +195,33 @@ fun ThinSlider(
                     )
                 }
             }
+            bestPartWindow?.let { window ->
+                val from = size.width * window.start.coerceIn(0f, 1f)
+                val to = size.width * window.endInclusive.coerceIn(0f, 1f)
+                val span = to - from
+                if (span > 0f) {
+                    val feather = (span * 0.32f)
+                        .coerceIn(WINDOW_FEATHER_MIN.toPx(), WINDOW_FEATHER_MAX.toPx())
+                        .coerceAtMost(span / 2f)
+                    val f = feather / span
+                    val peakAlpha = 0.34f
+                    val ramp = (0..WINDOW_FEATHER_STEPS).map { step ->
+                        val t = step / WINDOW_FEATHER_STEPS.toFloat()
+                        t to Color.White.copy(alpha = peakAlpha * t * t * (3f - 2f * t))
+                    }
+                    val stops = ramp.map { (t, c) -> f * t to c } +
+                        ramp.reversed().map { (t, c) -> 1f - f * t to c }
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colorStops = stops.toTypedArray(),
+                            startX = from,
+                            endX = to,
+                        ),
+                        size = size,
+                        cornerRadius = radius,
+                    )
+                }
+            }
             // While a blend runs the whole bar is the fill, outgoing song and
             // incoming alike, and it is the fill's opacity that carries the mix:
             // brightest on each beat, easing down between them over the unplayed
@@ -243,6 +271,15 @@ fun ThinSlider(
 }
 
 private const val SHEEN_BAND_FRACTION = 0.34f
+
+/** Shortest feather, so a narrow window still dissolves rather than ends. */
+private val WINDOW_FEATHER_MIN = 6.dp
+
+/** Longest feather, so a long blend still reads as a stretch rather than a smudge. */
+private val WINDOW_FEATHER_MAX = 40.dp
+
+/** Gradient stops per feather; enough that the smoothstep has no visible facets. */
+private const val WINDOW_FEATHER_STEPS = 6
 
 /**
  * One beat clock for everything that pulses with an Automix blend — the seek bar's fill and

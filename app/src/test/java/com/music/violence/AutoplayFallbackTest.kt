@@ -11,7 +11,7 @@ class AutoplayFallbackTest {
         assertTrue(
             autoplayQueueNeedsRefresh(
                 enabled = true,
-                repeatAll = false,
+                looping = false,
                 currentIndex = 2,
                 itemCount = 3,
                 loadInProgress = false,
@@ -26,7 +26,7 @@ class AutoplayFallbackTest {
     }
 
     @Test
-    fun `disabled autoplay repeat all and a missing current track do not refresh`() {
+    fun `disabled autoplay a loop and a missing current track do not refresh`() {
         assertFalse(autoplayQueueNeedsRefresh(false, false, 0, 1, false))
         assertFalse(autoplayQueueNeedsRefresh(true, true, 0, 1, false))
         assertFalse(autoplayQueueNeedsRefresh(true, false, -1, 0, false))

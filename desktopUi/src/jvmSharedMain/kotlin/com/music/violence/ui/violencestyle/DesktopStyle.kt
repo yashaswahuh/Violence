@@ -46,3 +46,22 @@ val LocalViolenceAccent = compositionLocalOf { AccentTokens.DEFAULT }
 /** True while the live background is showing, allowing transparent page fills. Default false. */
 val LocalViolenceSeeThrough = staticCompositionLocalOf { false }
 
+/** What a desktop screen needs to draw Pixelfall's background itself, as the full player does. */
+data class ViolencePixelfall(
+    val palette: PixelfallPalette,
+    val motion: StyleMotion,
+    val intensity: StyleIntensity,
+    val running: Boolean,
+    val playing: Boolean = true,
+    val framedArtwork: Boolean = true,
+)
+
+/** Null unless Pixelfall is enabled. */
+val LocalViolencePixelfall = compositionLocalOf<ViolencePixelfall?> { null }
+
+/**
+ * Callback invoked by animated background surfaces (Pixelfall / Aurora / Haze) when a new visual
+ * frame is produced, allowing a wrapping [LayerBackdrop] to re-record only on actual frame ticks.
+ */
+val LocalPixelfallFrameSink = staticCompositionLocalOf<(() -> Unit)?> { null }
+

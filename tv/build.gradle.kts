@@ -550,3 +550,5 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
         el.file.startsWith(phoneJava) && el.relativePath.pathString in replacedByTv
     }
 }
+
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(":app:buildRustAndroid") }

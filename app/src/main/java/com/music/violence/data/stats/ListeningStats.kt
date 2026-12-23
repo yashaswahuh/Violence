@@ -316,9 +316,14 @@ object ListeningStats {
      * files, and the one being written to is flushed first so that the page
      * agrees with what has just been playing.
      */
-    suspend fun summary(period: ReplayPeriod): ReplaySummary = withContext(Dispatchers.IO) {
+    suspend fun summary(
+        period: ReplayPeriod,
+        /** A date inside the month or year wanted. Null is today; a week is always this one. */
+        anchor: LocalDate? = null,
+    ): ReplaySummary = withContext(Dispatchers.IO) {
         flushAndAwait()
         val today = LocalDate.now()
+        val on = if (period == ReplayPeriod.THIS_WEEK) today else anchor ?: today
         val facts = ArtistFacts.revision.value
         // Every input to the merge, so the cache cannot be stale: which months
         // are on disk and what is in them ([version]), what is known about the
@@ -327,14 +332,15 @@ object ListeningStats {
         // Library tab asks for this, so it is asked often and usually for an
         // answer that has not changed.
         cached?.takeIf {
-            it.period == period && it.version == version && it.facts == facts && it.day == today
+            it.period == period && it.version == version && it.facts == facts && it.day == today &&
+                it.summary.anchor == on
         }?.let { return@withContext it.summary }
 
         val merged = MergedBucket()
         when {
             period.needsDayFilter() -> {
                 // Week may span two months: read both, filter by day.
-                val range = period.range(today)!!
+                val range = period.range(on)!!
                 months().filter { month ->
                     val start = month.atDay(1)
                     val end = month.atEndOfMonth()
@@ -342,13 +348,62 @@ object ListeningStats {
                 }.forEach { month -> read(month.toString())?.let { bucket -> merged.add(bucket, range) } }
             }
             else -> {
-                months().filter { period.covers(it, today) }
+                months().filter { period.covers(it, on) }
                     .forEach { month -> read(month.toString())?.let(merged::add) }
             }
         }
-        merged.toSummary(period, today).also {
+        merged.toSummary(period, on).also {
             cached = Cached(period, version, facts, today, it)
         }
+    }
+
+    /** The most played artist and song of each month of [year] with listening in it, in calendar order. */
+    suspend fun monthLeaders(year: Int): List<MonthLeader> = withContext(Dispatchers.IO) {
+        flushAndAwait()
+        months().filter { it.year == year }.mapNotNull { month ->
+            val bucket = read(month.toString()) ?: return@mapNotNull null
+            val summary = MergedBucket().also { it.add(bucket) }
+                .toSummary(ReplayPeriod.THIS_MONTH, month.atDay(1))
+            summary.songs.firstOrNull()?.let { MonthLeader(month, summary.artists.firstOrNull(), it) }
+        }
+    }
+
+    /** All-time stats and rank for a single track, used by the Holo share card. */
+    suspend fun trackStats(videoId: String): SongShareStats = withContext(Dispatchers.IO) {
+        if (!ready || videoId.isBlank()) return@withContext SongShareStats.EMPTY
+        flushAndAwait()
+        val totalsMs = HashMap<String, Long>()
+        var plays = 0
+        var listenedMs = 0L
+        var lastPlayedMs = 0L
+        var album: String? = null
+        var art: String? = null
+        months().forEach { month ->
+            val bucket = read(month.toString()) ?: return@forEach
+            bucket.tracks.forEach { entry ->
+                totalsMs[entry.id] = (totalsMs[entry.id] ?: 0L) + entry.ms
+                if (entry.id == videoId) {
+                    plays += entry.plays
+                    listenedMs += entry.ms
+                    if (entry.last > lastPlayedMs) lastPlayedMs = entry.last
+                    if (album == null && !entry.album.isNullOrBlank()) album = entry.album
+                    if (art == null && !entry.art.isNullOrBlank()) art = entry.art
+                }
+            }
+        }
+        val rank = if (listenedMs > 0L) {
+            1 + totalsMs.values.count { it > listenedMs }
+        } else {
+            null
+        }
+        SongShareStats(
+            plays = plays,
+            listenedMs = listenedMs,
+            rank = rank,
+            lastPlayedMs = lastPlayedMs,
+            album = album,
+            art = art,
+        )
     }
 
     /** Every month with a file, oldest first. */
@@ -746,6 +801,7 @@ object ListeningStats {
                 distinctArtists = rankedArtists.size,
                 distinctAlbums = rankedAlbums.size,
                 since = earliest,
+                anchor = today,
             )
         }
     }
@@ -991,6 +1047,9 @@ data class RankedEntry(
 /** A song row, which keeps the whole [Song] so tapping it can play it. */
 data class RankedSong(val song: Song, val ms: Long, val plays: Int)
 
+/** What led one month: its most played artist, where a song named one, and song. */
+data class MonthLeader(val month: YearMonth, val artist: RankedEntry?, val song: RankedSong)
+
 /** How far back a Replay reaches. */
 enum class ReplayPeriod(val chip: String) {
     THIS_WEEK("This week"),
@@ -1062,6 +1121,8 @@ data class ReplaySummary(
     val distinctAlbums: Int,
     /** The earliest month with anything in it, `YYYY-MM`. */
     val since: String?,
+    /** A date inside the stretch described: which month or year this is. */
+    val anchor: LocalDate = LocalDate.now(),
 ) {
     val minutes: Long get() = totalMs / 60_000
     val hours: Long get() = totalMs / 3_600_000
@@ -1083,4 +1144,20 @@ data class ReplaySummary(
         .filter { it.value > 0 }
         .maxByOrNull { it.value }
         ?.index
+}
+
+/** Single-track listening totals used to populate the Holo share card. */
+data class SongShareStats(
+    val plays: Int = 0,
+    val listenedMs: Long = 0L,
+    val rank: Int? = null,
+    val lastPlayedMs: Long = 0L,
+    val album: String? = null,
+    val art: String? = null,
+) {
+    val hasHistory: Boolean get() = plays > 0 || listenedMs > 0L
+
+    companion object {
+        val EMPTY = SongShareStats()
+    }
 }

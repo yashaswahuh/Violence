@@ -22,12 +22,19 @@ data class AccentTokens(
         fun from(source: Int): AccentTokens {
             val accent = AccentMath.clampAccent(source)
             val neutral = AccentMath.isNeutral(source)
-            val hsl = AccentMath.toHsl(accent)
-            val glow = AccentMath.fromHsl(
-                hsl.h,
-                hsl.s.coerceAtMost(if (neutral) AccentMath.NEUTRAL_SATURATION else 0.85f),
-                hsl.l * AccentMath.GLOW_LIGHTNESS_FACTOR,
-            )
+            val glow = if (neutral) {
+                val hsl = AccentMath.toHsl(accent)
+                AccentMath.fromHsl(
+                    hsl.h,
+                    hsl.s.coerceAtMost(AccentMath.NEUTRAL_SATURATION),
+                    hsl.l * AccentMath.GLOW_LIGHTNESS_FACTOR,
+                )
+            } else {
+                val ok = AccentMath.toOklch(accent)
+                val glowL = (ok.l * 0.74f).coerceIn(0.36f, 0.58f)
+                val glowC = ok.c.coerceIn(0.10f, 0.22f)
+                AccentMath.fromOklch(glowL, glowC, ok.h)
+            }
             return AccentTokens(
                 accent = accent,
                 accentSoft = AccentMath.withAlpha(accent, 0.22f),

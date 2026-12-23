@@ -16,7 +16,8 @@ import java.util.UUID
  * The phone's and the TV's handle on the local Violence profile and friends list.
  *
  * Everything lives in the app's private storage (`violence_profile` preferences plus one photo
- * file) and nothing here talks to a network. The rules are in the shared
+ * file) and nothing here talks to a network (online friends, which the user turns on, is
+ * [com.music.violence.data.friends.FriendsOnline]). The rules are in the shared
  * [ProfileRepository]; this object only supplies the storage and the photo.
  *
  * Nothing in this file logs: a name, an id or a photo path never reaches a logger.
@@ -112,6 +113,13 @@ object ProfileManager {
     fun renameFriend(id: String, nickname: String) = repository.renameFriend(id, nickname)
     fun removeFriend(id: String) = repository.removeFriend(id)
     fun clearFriends() = repository.clearFriends()
+
+    /** See [ProfileRepository.adopt]: the profile that goes with an online friends key. */
+    fun adopt(card: ProfileCard) = repository.adopt(card)
+
+    /** See [ProfileRepository.mirrorFriends]. */
+    fun mirrorFriends(online: List<ProfileCard>, previouslyOnline: Set<String>) =
+        repository.mirrorFriends(online, previouslyOnline)
 
     fun shouldSuggest(): Boolean = repository.shouldSuggest()
     fun markSuggestionHandled() = repository.markSuggestionHandled()

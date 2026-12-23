@@ -1,5 +1,9 @@
 package com.music.violence.ui.components
 
+import com.music.violence.ui.eglass.GlassTabs
+import com.music.violence.ui.eglass.GlassTextField
+import com.music.violence.ui.eglass.GlassCheckbox
+import com.music.violence.ui.eglass.enhancedGlass
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,12 +39,12 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material3.Button
+import com.music.violence.ui.eglass.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.music.violence.ui.eglass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -131,112 +135,125 @@ fun PlaylistPickerSheet(
         }
     }
 
+    val enhanced = enhancedGlass()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         // It reaches the top of the screen, where corners would only cut two
         // notches out of the status bar's background.
         shape = RectangleShape,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = if (enhanced) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
         dragHandle = null,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         // Back is this sheet's to carry out, below: left to M3 it closes the whole
         // sheet from either panel, and takes the ticks with it.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
-        BackHandler {
-            if (creating && !startCreating) creating = false else closeAfter {}
-        }
+        val sheetBody: @Composable () -> Unit = {
+            BackHandler {
+                if (creating && !startCreating) creating = false else closeAfter {}
+            }
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-        ) {
-            if (creating) {
-                NewPlaylistForm(
-                    // Nowhere to go back to when the sheet opened straight onto
-                    // the form, so that bar closes it instead.
-                    onBack = if (startCreating) null else ({ creating = false }),
-                    onClose = { closeAfter {} },
-                    onCreate = { name, privacy -> closeAfter { onCreate(name, privacy) } },
-                    offline = offline,
-                )
-            } else {
-                SheetTopBar(
-                    leadingIcon = SfIcons.Close,
-                    leadingDescription = stringResource(R.string.close),
-                    onLeading = { closeAfter {} },
-                    confirmDescription = if (selected.isEmpty()) {
-                        stringResource(R.string.add_to_playlist)
-                    } else {
-                        pluralStringResource(R.plurals.add_to_playlists_count, selected.size, selected.size)
-                    },
-                    confirmEnabled = selected.isNotEmpty(),
-                    onConfirm = { closeAfter { onAdd(playlists.filter { it.playlistId in selected }) } },
-                )
-                if (song != null) {
-                    SheetTrackHeader(song)
-                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-                }
-                SheetHeading(
-                    stringResource(if (song != null) R.string.add_to_playlist else R.string.your_playlists)
-                        .uppercase(Locale.getDefault()),
-                )
-
-                ActionRow(
-                    icon = ViolenceIcons.Plus,
-                    label = stringResource(R.string.new_playlist),
-                    onClick = { creating = true },
-                )
-
-                when {
-                    // Only while there is nothing to show: re-fetching under a
-                    // list that is already up would replace it with a spinner
-                    // for no gain.
-                    loading && playlists.isEmpty() -> Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(120.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(26.dp),
-                        )
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+            ) {
+                if (creating) {
+                    NewPlaylistForm(
+                        // Nowhere to go back to when the sheet opened straight onto
+                        // the form, so that bar closes it instead.
+                        onBack = if (startCreating) null else ({ creating = false }),
+                        onClose = { closeAfter {} },
+                        onCreate = { name, privacy -> closeAfter { onCreate(name, privacy) } },
+                        offline = offline,
+                    )
+                } else {
+                    SheetTopBar(
+                        leadingIcon = SfIcons.Close,
+                        leadingDescription = stringResource(R.string.close),
+                        onLeading = { closeAfter {} },
+                        confirmDescription = if (selected.isEmpty()) {
+                            stringResource(R.string.add_to_playlist)
+                        } else {
+                            pluralStringResource(R.plurals.add_to_playlists_count, selected.size, selected.size)
+                        },
+                        confirmEnabled = selected.isNotEmpty(),
+                        onConfirm = { closeAfter { onAdd(playlists.filter { it.playlistId in selected }) } },
+                    )
+                    if (song != null) {
+                        SheetTrackHeader(song)
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
                     }
-
-                    playlists.isEmpty() -> Text(
-                        text = stringResource(R.string.no_playlists_yet),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+                    SheetHeading(
+                        stringResource(if (song != null) R.string.add_to_playlist else R.string.your_playlists)
+                            .uppercase(Locale.getDefault()),
                     )
 
-                    else -> {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 6.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outline,
-                        )
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+                    ActionRow(
+                        icon = ViolenceIcons.Plus,
+                        label = stringResource(R.string.new_playlist),
+                        onClick = { creating = true },
+                    )
+
+                    when {
+                        // Only while there is nothing to show: re-fetching under a
+                        // list that is already up would replace it with a spinner
+                        // for no gain.
+                        loading && playlists.isEmpty() -> Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            items(playlists, key = { it.playlistId }) { playlist ->
-                                val ticked = playlist.playlistId in selected
-                                PlaylistRow(
-                                    playlist = playlist,
-                                    selected = ticked,
-                                    onClick = {
-                                        selected = if (ticked) selected - playlist.playlistId else selected + playlist.playlistId
-                                    },
-                                )
+                            CircularProgressIndicator(
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+
+                        playlists.isEmpty() -> Text(
+                            text = stringResource(R.string.no_playlists_yet),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
+                        )
+
+                        else -> {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outline,
+                            )
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+                            ) {
+                                items(playlists, key = { it.playlistId }) { playlist ->
+                                    val ticked = playlist.playlistId in selected
+                                    PlaylistRow(
+                                        playlist = playlist,
+                                        selected = ticked,
+                                        onClick = {
+                                            selected = if (ticked) selected - playlist.playlistId else selected + playlist.playlistId
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+        if (enhanced) {
+            GlassSurface(
+                shape = RoundedCornerShape(0.dp),
+                plainColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxSize(),
+                content = sheetBody,
+            )
+        } else {
+            sheetBody()
         }
     }
 }
@@ -322,12 +339,17 @@ private fun PlaylistRow(playlist: UserPlaylist, selected: Boolean, onClick: () -
             }
         }
         Spacer(Modifier.width(12.dp))
-        Icon(
-            imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
+        if (enhancedGlass()) {
+            // The row is what is pressed; the box only shows.
+            GlassCheckbox(checked = selected, onCheckedChange = null)
+        } else {
+            Icon(
+                imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
     }
 }
 
@@ -388,51 +410,69 @@ private fun NewPlaylistForm(
         )
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 16.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f)) {
-                if (name.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.playlist_name),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (enhancedGlass()) {
+            GlassTextField(
+                value = name,
+                onValueChange = { name = it },
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp).focusRequester(focusRequester),
+                placeholder = stringResource(R.string.playlist_name),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                trailing = if (name.isEmpty()) null else {
+                    {
+                        Box(Modifier.size(24.dp).clip(CircleShape).clickable { name = "" }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.clear_name), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 16.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (name.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.playlist_name),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    BasicTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onBackground,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
                     )
                 }
-                BasicTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onBackground,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                )
-            }
-            if (name.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable { name = "" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.clear_name),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
+                if (name.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { name = "" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.clear_name),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
@@ -440,19 +480,28 @@ private fun NewPlaylistForm(
         // A playlist on the device is seen by whoever holds the device.
         if (!offline) {
             SheetHeading(stringResource(R.string.who_can_see_it).uppercase(Locale.getDefault()))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PlaylistPrivacy.entries.forEach { option ->
-                    PrivacyPill(
-                        icon = option.icon,
-                        label = option.label,
-                        selected = option == privacy,
-                        onClick = { privacy = option },
-                    )
+            if (enhancedGlass()) {
+                GlassTabs(
+                    options = PlaylistPrivacy.entries.map { it.label },
+                    selectedIndex = privacy.ordinal,
+                    onSelect = { privacy = PlaylistPrivacy.entries[it] },
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PlaylistPrivacy.entries.forEach { option ->
+                        PrivacyPill(
+                            icon = option.icon,
+                            label = option.label,
+                            selected = option == privacy,
+                            onClick = { privacy = option },
+                        )
+                    }
                 }
             }
         }
@@ -515,28 +564,38 @@ internal fun RenamePlaylistForm(
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 16.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicTextField(
+        if (enhancedGlass()) {
+            GlassTextField(
                 value = name,
                 onValueChange = { name = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onBackground,
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp).focusRequester(focusRequester),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focusRequester),
             )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 16.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onBackground,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester),
+                )
+            }
         }
         Button(
             onClick = submit,

@@ -1,7 +1,5 @@
 package com.music.violence.ui.replay
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -19,12 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.Icons
@@ -46,31 +42,41 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.music.violence.R
-import com.music.violence.data.model.ROW_ART_PX
 import com.music.violence.data.model.Song
-import com.music.violence.data.model.artworkAt
 import com.music.violence.data.stats.ArtistFacts
 import com.music.violence.data.stats.ReplayPeriod
 import com.music.violence.data.stats.ReplaySummary
 import com.music.violence.ui.components.PAGE_GUTTER
 import com.music.violence.ui.icons.ViolenceIcons
+import com.music.violence.ui.navigation.AppRoute
 import com.music.violence.ui.player.MeshGradientBackground
 import com.music.violence.ui.player.rememberArtworkColors
-import com.music.violence.ui.theme.AccentRed
+import com.music.violence.ui.theme.SystemBarIcons
+import com.music.violence.ui.violencestyle.LocalViolencePixelfall
+import java.time.LocalDate
 
 /** Whether the Replay page is being shown in dark mode (vs light). */
 @Composable
 private fun isDarkMode(): Boolean =
     MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+/**
+ * The app's system bar icons: dark ones where [dark] asks, except on the Replay page over a wash of its
+ * own, which wants them light in either theme. Over Pixelfall that page is like any other.
+ *
+ * A function of its own because the app's root composable has no room left to work this out in.
+ */
+@Composable
+internal fun PageBarIcons(dark: Boolean, route: AppRoute?) {
+    val washed = route == AppRoute.Replay && LocalViolencePixelfall.current == null
+    SystemBarIcons(dark = dark && !washed)
+}
 
 /**
  * The Replay page: four headline cards, four charts and a way to play or share
@@ -89,13 +95,17 @@ private fun isDarkMode(): Boolean =
  * that defined that year ties the two together without a line of copy saying so.
  * It also means two people's Replays do not look alike, which a fixed brand
  * gradient could never manage.
+ *
+ * Not while Pixelfall is on. What lies behind every page then is already the fall of the song that is
+ * playing, which is the better tie to the listening, so the page washes nothing and lets it be seen.
  */
 @Composable
 fun ReplayScreen(
     state: ReplayState,
     /** The signed-in account name embossed on the Replay cards. */
     holder: String,
-    onPeriodChange: (ReplayPeriod) -> Unit,
+    /** A stretch picked in the header: its kind, and a date inside it (null for today). */
+    onPeriodChange: (ReplayPeriod, LocalDate?) -> Unit,
     onOpenStory: (ReplayStoryPage) -> Unit,
     onPlaySong: (Song) -> Unit,
     /**
@@ -116,10 +126,6 @@ fun ReplayScreen(
     val summary = state.summary
     val leadArtwork = summary?.songs?.firstOrNull()?.song?.thumbnailUrl
     val palette = rememberArtworkColors(leadArtwork)
-    val topSongs = stringResource(R.string.top_songs)
-    val topArtists = stringResource(R.string.top_artists)
-    val topAlbums = stringResource(R.string.top_albums)
-    val topGenres = stringResource(R.string.top_genres)
 
     // Library cards open this same page, but category cards should land on the
     // corresponding chart rather than making the user find it again. Wait for
@@ -142,18 +148,24 @@ fun ReplayScreen(
         if (summary != null) landed = true
     }
 
+    val overFall = LocalViolencePixelfall.current != null
     Box(modifier.fillMaxSize()) {
-        MeshGradientBackground(palette = palette, trackKey = leadArtwork, animated = false)
+        if (!overFall) MeshGradientBackground(palette = palette, trackKey = leadArtwork, animated = false)
         // The mesh is built to sit behind a player, where the only thing over it
         // is a handful of large controls. A page of ranked lists needs a good
         // deal more separation than that, so most of it is put back under ink.
+        // Pixelfall is drawn to sit behind a page already, and takes only enough
+        // to steady the type further down.
         val dark = isDarkMode()
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        if (dark) listOf(
+                        if (overFall) {
+                            val ink = if (dark) Color.Black else Color.White
+                            listOf(Color.Transparent, ink.copy(alpha = 0.20f), ink.copy(alpha = 0.35f))
+                        } else if (dark) listOf(
                             Color.Black.copy(alpha = 0.30f),
                             Color.Black.copy(alpha = 0.72f),
                             Color.Black.copy(alpha = 0.88f),
@@ -174,7 +186,7 @@ fun ReplayScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
         ) {
-            item("heading") { Heading(state, onPeriodChange, dark) }
+            item("heading") { ReplayHeader(state, onPeriodChange, dark) }
 
             when {
                 state.loading && summary == null -> item("loading") {
@@ -184,68 +196,93 @@ fun ReplayScreen(
                 }
                 summary == null || summary.isEmpty -> item("empty") { EmptyReplay(state.period, dark) }
                 else -> {
+                    item("hero") {
+                        // Over Pixelfall the card is a veil, so the fall carries on through it.
+                        val veil = if (overFall) Color.Black.copy(alpha = if (dark) 0.34f else 0.52f) else null
+                        ReplayHero(summary.period, veil) { onOpenStory(ReplayStoryPage.INTRO) }
+                    }
+
+                    // [replayChartIndex] counts these three; keep it in step.
+                    if (summary.artists.isNotEmpty()) {
+                        item("artists") {
+                            Column {
+                                ShelfHeading(summary, R.string.replay_top_artists_of, R.string.top_artists, dark)
+                                TopArtistShelf(summary.artistRows(ARTIST_SHELF)) { row ->
+                                    summary.artists.getOrNull(row.rank - 1)?.let {
+                                        onOpenArtist(it.browseId, it.title)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item("songs") {
+                        Column {
+                            ShelfHeading(summary, R.string.replay_top_songs_of, R.string.top_songs, dark)
+                            TopSongShelf(summary.songRows(SONG_SHELF), dark) { row ->
+                                summary.songs.getOrNull(row.rank - 1)?.let { onPlaySong(it.song) }
+                            }
+                        }
+                    }
+                    if (summary.albums.isNotEmpty()) {
+                        item("albums") {
+                            Column {
+                                ShelfHeading(summary, R.string.replay_top_albums_of, R.string.top_albums, dark)
+                                TopAlbumShelf(summary.albumRows(ALBUM_SHELF), dark) { row ->
+                                    summary.albums.getOrNull(row.rank - 1)?.let {
+                                        onOpenAlbum(it.browseId, it.title, it.subtitle, it.artworkUrl)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (summary.genres.isNotEmpty()) {
+                        item("genres") {
+                            Column {
+                                ShelfHeading(summary, R.string.replay_top_genres_of, R.string.top_genres, dark)
+                                TopGenresCard(summary.genreRows(GENRE_ROWS))
+                            }
+                        }
+                    } else if (ArtistFacts.genresAvailable) {
+                        item("genres-pending") {
+                            Note(
+                                text = stringResource(R.string.genres_pending),
+                                dark = dark,
+                                modifier = Modifier.padding(horizontal = PAGE_GUTTER + 4.dp, vertical = 20.dp),
+                            )
+                        }
+                    }
+
+                    val leaders = if (summary.period == ReplayPeriod.THIS_YEAR) {
+                        state.monthLeaders.filter { it.month.year == summary.anchor.year }
+                    } else {
+                        emptyList()
+                    }
+                    if (leaders.any { it.artist != null }) {
+                        item("artists-by-month") {
+                            Column {
+                                ReplayShelfTitle(stringResource(R.string.replay_artists_by_month), dark)
+                                ArtistsByMonthShelf(leaders, dark, onOpenArtist)
+                            }
+                        }
+                    }
+                    if (leaders.isNotEmpty()) {
+                        item("songs-by-month") {
+                            Column {
+                                ReplayShelfTitle(stringResource(R.string.replay_songs_by_month), dark)
+                                SongsByMonthShelf(leaders, dark) { onPlaySong(it.song.song) }
+                            }
+                        }
+                    }
+
                     item("cards") {
                         ReplayCardRow(
                             cards = summary.cards(context),
                             holder = holder,
                             memberSince = state.memberSince,
                             onCardClick = onOpenStory,
+                            modifier = Modifier.padding(top = 32.dp, bottom = 20.dp),
                         )
                     }
-                    item("open") {
-                        ReplayActionRow(ViolenceIcons.Play, stringResource(R.string.play_your_replay), dark) {
-                            onOpenStory(ReplayStoryPage.INTRO)
-                        }
-                    }
-
-                    chart(
-                        key = "songs",
-                        title = topSongs,
-                        rows = summary.songRows(CHART_LENGTH),
-                        dark = dark,
-                        onClick = { index ->
-                            summary.songs.getOrNull(index)?.let { onPlaySong(it.song) }
-                        },
-                    )
-                    chart(
-                        key = "artists",
-                        title = topArtists,
-                        rows = summary.artistRows(CHART_LENGTH),
-                        dark = dark,
-                        circular = true,
-                        onClick = { index ->
-                            val artist = summary.artists.getOrNull(index) ?: return@chart
-                            onOpenArtist(artist.browseId, artist.title)
-                        },
-                    )
-                    chart(
-                        key = "albums",
-                        title = topAlbums,
-                        rows = summary.albumRows(CHART_LENGTH),
-                        dark = dark,
-                        onClick = { index ->
-                            val album = summary.albums.getOrNull(index) ?: return@chart
-                            onOpenAlbum(album.browseId, album.title, album.subtitle, album.artworkUrl)
-                        },
-                    )
-                    if (summary.genres.isNotEmpty()) {
-                        chart(
-                            key = "genres",
-                            title = topGenres,
-                            rows = summary.genreRows(CHART_LENGTH),
-                            dark = dark,
-                            onClick = {},
-                        )
-                    } else if (ArtistFacts.genresAvailable) {
-                        item("genres-pending") {
-                            Note(
-                                text = stringResource(R.string.genres_pending),
-                                dark = dark,
-                                modifier = Modifier.padding(horizontal = PAGE_GUTTER + 4.dp),
-                            )
-                        }
-                    }
-
                     item("habits") { Habits(summary, dark) }
                     item("share") {
                         ReplayActionRow(
@@ -262,78 +299,11 @@ fun ReplayScreen(
     }
 }
 
-// ── Heading ─────────────────────────────────────────────────────────────────
-
+/** "Your Top Songs of 2026", or the plain chart name for a week or all time. */
 @Composable
-private fun Heading(state: ReplayState, onPeriodChange: (ReplayPeriod) -> Unit, dark: Boolean) {
-    val context = LocalContext.current
-    val textColor = if (dark) Color.White else Color.Black
-    Column(Modifier.padding(horizontal = PAGE_GUTTER + 4.dp)) {
-        Spacer(Modifier.height(48.dp))
-        Text(
-            text = stringResource(R.string.replay),
-            style = MaterialTheme.typography.displayLarge,
-            fontWeight = FontWeight.W800,
-            color = textColor,
-        )
-        Text(
-            text = state.summary?.localizedLabel(context) ?: state.period.localizedChip(context),
-            style = MaterialTheme.typography.titleMedium,
-            color = textColor.copy(alpha = 0.6f),
-        )
-        Spacer(Modifier.height(14.dp))
-        PeriodPicker(state.period, onPeriodChange, dark)
-        Spacer(Modifier.height(18.dp))
-    }
-}
-
-/**
- * The four stretches a Replay can cover.
- *
- * Weeks and months rather than a date range, because that is the granularity the
- * listening is actually kept at — see [com.music.violence.data.stats.ListeningStats].
- * A "last 30 days" chip would have to be answered from monthly totals, which
- * would make it a lie for the first thirty days of every month.
- */
-@Composable
-private fun PeriodPicker(selected: ReplayPeriod, onSelect: (ReplayPeriod) -> Unit, dark: Boolean) {
-    val context = LocalContext.current
-    val textColor = if (dark) Color.White else Color.Black
-    // Four equal shares of the full width, each held to one line. Sized to
-    // their labels instead, the chips ran past the edge on a narrow phone and
-    // the last was squeezed into whatever was left, one letter to a line.
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(textColor.copy(alpha = 0.10f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        ReplayPeriod.entries.forEach { period ->
-            val active = period == selected
-            val background by animateColorAsState(
-                if (active) textColor.copy(alpha = 0.92f) else Color.Transparent,
-                tween(160),
-                label = "periodChip",
-            )
-            Text(
-                text = period.localizedTab(context),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.W700,
-                color = if (active) if (dark) Color.Black else Color.White else textColor.copy(alpha = 0.75f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(background)
-                    .clickable { onSelect(period) }
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
-            )
-        }
-    }
+private fun ShelfHeading(summary: ReplaySummary, ofPeriod: Int, plain: Int, dark: Boolean) {
+    val name = replayPeriodName(summary)
+    ReplayShelfTitle(if (name != null) stringResource(ofPeriod, name) else stringResource(plain), dark)
 }
 
 // ── The cards ───────────────────────────────────────────────────────────────
@@ -378,19 +348,13 @@ internal fun ReplayCardRow(
     }
 }
 
-/**
- * Lazy-list index of a chart title after the heading, card row and Replay action.
- * Each preceding chart contributes its title, visible rows and trailing gap.
- */
+/** Lazy-list index of a chart's shelf, which follows the header and the hero card. */
 private fun replayChartIndex(summary: ReplaySummary, page: ReplayStoryPage): Int {
-    val songs = summary.songRows(CHART_LENGTH)
-    val artists = summary.artistRows(CHART_LENGTH)
-    fun span(rows: List<ReplayRow>): Int = if (rows.isEmpty()) 0 else rows.size + 2
-
+    val songs = if (summary.artists.isEmpty()) 2 else 3
     return when (page) {
-        ReplayStoryPage.SONGS -> 3
-        ReplayStoryPage.ARTISTS -> 3 + span(songs)
-        ReplayStoryPage.ALBUMS -> 3 + span(songs) + span(artists)
+        ReplayStoryPage.ARTISTS -> if (summary.artists.isEmpty()) 0 else 2
+        ReplayStoryPage.SONGS -> songs
+        ReplayStoryPage.ALBUMS -> if (summary.albums.isEmpty()) 0 else songs + 1
         else -> 0
     }
 }
@@ -435,93 +399,6 @@ private fun ReplayActionRow(icon: ImageVector, label: String, dark: Boolean, onC
             tint = textColor.copy(alpha = 0.5f),
             modifier = Modifier.size(16.dp),
         )
-    }
-}
-
-// ── Charts ──────────────────────────────────────────────────────────────────
-
-private fun LazyListScope.chart(
-    key: String,
-    title: String,
-    rows: List<ReplayRow>,
-    dark: Boolean,
-    onClick: (Int) -> Unit,
-    circular: Boolean = false,
-) {
-    if (rows.isEmpty()) return
-    item("$key-title") { SectionTitle(title, dark) }
-    items(rows, key = { "$key-${it.key}" }) { row ->
-        ReplayChartRow(row, circular, dark) { onClick(row.rank - 1) }
-    }
-    item("$key-gap") { Spacer(Modifier.height(20.dp)) }
-}
-
-@Composable
-private fun SectionTitle(text: String, dark: Boolean) {
-    val textColor = if (dark) Color.White else Color.Black
-    Text(
-        text = text,
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.W800,
-        color = textColor,
-        modifier = Modifier.padding(
-            start = PAGE_GUTTER + 4.dp,
-            end = PAGE_GUTTER + 4.dp,
-            top = 8.dp,
-            bottom = 10.dp,
-        ),
-    )
-}
-
-@Composable
-private fun ReplayChartRow(row: ReplayRow, circular: Boolean, dark: Boolean, onClick: () -> Unit) {
-    val textColor = if (dark) Color.White else Color.Black
-    val textVariant = if (dark) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.55f)
-    val shape = if (circular) CircleShape else RoundedCornerShape(6.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = PAGE_GUTTER + 4.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RankBadge(row.rank, AccentRed)
-        if (row.artworkUrl != null) {
-            AsyncImage(
-                model = row.artworkUrl.artworkAt(ROW_ART_PX),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(48.dp).clip(shape),
-            )
-        } else {
-            InitialTile(row.title, 48.dp, shape)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = row.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.W600,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = listOfNotNull(row.subtitle, formatListening(LocalContext.current, row.ms))
-                    .joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = textVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (row.plays > 0) {
-            Text(
-                text = row.plays.toString(),
-                style = MaterialTheme.typography.labelMedium,
-                color = textColor.copy(alpha = 0.45f),
-            )
-        }
     }
 }
 
@@ -578,8 +455,9 @@ private fun StatTile(label: String, value: String, dark: Boolean, modifier: Modi
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val displayValue = com.music.violence.ui.effects.rememberNumberTickerText(value)
         Text(
-            text = value,
+            text = displayValue,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.W800,
             color = textColor,
@@ -639,11 +517,8 @@ private fun EmptyReplay(period: ReplayPeriod, dark: Boolean) {
     }
 }
 
-/**
- * How far down each chart the page goes.
- *
- * Five. Ten was the first guess and it made the page a scroll of forty rows
- * whose second half nobody has an opinion about — a top five is a result, and a
- * top ten is a list.
- */
-private const val CHART_LENGTH = 5
+/** How far down each shelf goes. Songs are paged four to a column, so a multiple of that. */
+private const val ARTIST_SHELF = 10
+private const val SONG_SHELF = 16
+private const val ALBUM_SHELF = 10
+private const val GENRE_ROWS = 5

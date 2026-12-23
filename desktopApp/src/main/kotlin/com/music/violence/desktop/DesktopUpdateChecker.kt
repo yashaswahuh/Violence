@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
@@ -46,12 +47,16 @@ internal object DesktopUpdateChecker {
     )
 
     const val DEFAULT_UPDATE_URL = "https://yashaswahuh.is-a.dev/Violence/updates/update.json"
+    internal const val GITHUB_REPO = "yashaswahuh/Violence"
+    private const val GITHUB_RELEASES_URL = "https://api.github.com/repos/$GITHUB_REPO/releases?per_page=5"
     internal const val CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000L
     private const val PREFS_KEY_LAST_CHECK = "desktop_update_last_check_ms"
     private const val PREFS_KEY_LAST_BODY = "desktop_update_last_body"
+    private const val PREFS_KEY_GH_LAST_CHECK = "desktop_update_gh_last_check_ms"
+    private const val PREFS_KEY_GH_LAST_BODY = "desktop_update_gh_last_body"
 
-    val currentVersion: String = System.getProperty("violence.version") ?: "1.8-beta1"
-    val currentVersionCode: Int = System.getProperty("violence.version.code")?.toIntOrNull() ?: 29
+    val currentVersion: String = System.getProperty("violence.version") ?: "v1.0.0"
+    val currentVersionCode: Int = System.getProperty("violence.version.code")?.toIntOrNull() ?: 40
 
     fun resolvedInfoUrl(): String =
         System.getProperty("violence.update.url")?.takeIf(String::isNotBlank)
@@ -71,22 +76,17 @@ internal object DesktopUpdateChecker {
         withContext(Dispatchers.IO) {
             runCatching {
                 val infoUrl = resolvedInfoUrl().trim()
-                if (infoUrl.isBlank() || (!infoUrl.startsWith("https://", ignoreCase = true) && !infoUrl.startsWith("file://", ignoreCase = true))) {
-                    return@runCatching null
-                }
+                val primaryOk = infoUrl.startsWith("https://", ignoreCase = true) || infoUrl.startsWith("file://", ignoreCase = true)
                 val now = System.currentTimeMillis()
-                val last = persistence.preferences.getLong(PREFS_KEY_LAST_CHECK, 0L)
-                var body = persistence.preferences.get(PREFS_KEY_LAST_BODY, null)
-                if (body == null || now - last >= CHECK_INTERVAL_MS || now < last) {
-                    val fetched = fetch(infoUrl)
-                    if (fetched != null) {
-                        body = fetched
-                        persistence.preferences.putLong(PREFS_KEY_LAST_CHECK, now)
-                        persistence.saveString(PREFS_KEY_LAST_BODY, fetched)
+                val parsed = (if (primaryOk) {
+                    loadCachedOrFetch(persistence, infoUrl, PREFS_KEY_LAST_CHECK, PREFS_KEY_LAST_BODY, now, github = false) {
+                        parseUpdate(it, infoUrl)
                     }
-                }
-                val currentBody = body ?: return@runCatching null
-                val parsed = parseUpdate(currentBody, infoUrl) ?: return@runCatching null
+                } else {
+                    null
+                }) ?: loadCachedOrFetch(persistence, GITHUB_RELEASES_URL, PREFS_KEY_GH_LAST_CHECK, PREFS_KEY_GH_LAST_BODY, now, github = true) {
+                    parseGithubReleases(it)
+                } ?: return@runCatching null
 
                 val isNewerVersion = if (parsed.versionCode != null && parsed.versionCode > 0) {
                     parsed.versionCode > currentVersionCode
@@ -104,13 +104,81 @@ internal object DesktopUpdateChecker {
             }.getOrNull()
         }
 
-    private suspend fun fetch(url: String): String? = runCatching {
+    private suspend fun loadCachedOrFetch(
+        persistence: DesktopPersistence,
+        url: String,
+        checkKey: String,
+        bodyKey: String,
+        now: Long,
+        github: Boolean,
+        parser: (String) -> ParsedUpdate?,
+    ): ParsedUpdate? {
+        val last = persistence.preferences.getLong(checkKey, 0L)
+        var body = persistence.preferences.get(bodyKey, null)
+        if (body == null || now - last >= CHECK_INTERVAL_MS || now < last) {
+            val fetched = fetch(url, github)
+            if (fetched != null && parser(fetched) != null) {
+                body = fetched
+                persistence.preferences.putLong(checkKey, now)
+                persistence.saveString(bodyKey, fetched)
+            } else if (fetched != null) {
+                body = null
+            }
+        }
+        return body?.let(parser)
+    }
+
+    private suspend fun fetch(url: String, github: Boolean = false): String? = runCatching {
         val response = http.get(url) {
             header("Cache-Control", "no-cache")
-            header("Accept", "application/json")
+            if (github) {
+                header("Accept", "application/vnd.github+json")
+                header("User-Agent", "Violence-updater")
+            } else {
+                header("Accept", "application/json")
+            }
         }
         if (response.status.isSuccess()) response.bodyAsText() else null
     }.getOrNull()
+
+    internal fun parseGithubReleases(
+        body: String,
+        os: String = currentPlatformOs(),
+    ): ParsedUpdate? = runCatching {
+        val release = json.parseToJsonElement(body).jsonArray
+            .mapNotNull { it as? JsonObject }
+            .firstOrNull { (it["draft"] as? JsonPrimitive)?.contentOrNull != "true" }
+            ?: return@runCatching null
+        val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            ?: return@runCatching null
+        val version = tag.removePrefix("v").removePrefix("V")
+        val notes = release["body"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)?.take(4000)
+        val page = release["html_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("https://") }
+            ?: "https://github.com/$GITHUB_REPO/releases"
+        val assets = (release["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val asset = pickGithubAsset(assets, os)
+        val url = asset?.get("browser_download_url")?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("https://") }
+        val sha = asset?.get("digest")?.jsonPrimitive?.contentOrNull?.removePrefix("sha256:")?.trim()?.lowercase()
+            ?.takeIf { Regex("[0-9a-f]{64}").matches(it) }
+        ParsedUpdate(versionCode = null, versionName = version, notes = notes, page = page, downloadUrl = url, sha256 = sha)
+    }.getOrNull()
+
+    private fun pickGithubAsset(assets: List<JsonObject>, os: String): JsonObject? {
+        fun nameOf(a: JsonObject) = a["name"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
+        return when (os.lowercase()) {
+            "windows" -> assets.firstOrNull { nameOf(it).endsWith(".exe") }
+                ?: assets.firstOrNull { nameOf(it).endsWith(".msi") }
+            "linux" -> assets.firstOrNull { nameOf(it).endsWith(".appimage") }
+                ?: assets.firstOrNull { nameOf(it).endsWith(".deb") }
+                ?: assets.firstOrNull { nameOf(it).endsWith(".rpm") }
+            "macos-arm64" -> assets.firstOrNull { val n = nameOf(it); (n.endsWith(".dmg") || n.endsWith(".pkg")) && ("arm64" in n || "aarch64" in n) }
+                ?: assets.firstOrNull { val n = nameOf(it); n.endsWith(".dmg") || n.endsWith(".pkg") }
+            "macos-x64" -> assets.firstOrNull { val n = nameOf(it); (n.endsWith(".dmg") || n.endsWith(".pkg")) && ("x64" in n || "x86_64" in n || "intel" in n) }
+                ?: assets.firstOrNull { val n = nameOf(it); (n.endsWith(".dmg") || n.endsWith(".pkg")) && "arm64" !in n && "aarch64" !in n }
+                ?: assets.firstOrNull { val n = nameOf(it); n.endsWith(".dmg") || n.endsWith(".pkg") }
+            else -> null
+        }
+    }
 
     internal fun parseUpdate(
         body: String,
@@ -155,7 +223,16 @@ internal object DesktopUpdateChecker {
             val key = when (os.lowercase()) {
                 "windows" -> listOf("windows", "windows-x64-setup.exe", "msi", "exe", "url")
                 "linux" -> listOf("linux", "AppImage", "deb", "url")
-                "macos" -> listOf("macos", "dmg", "pkg", "url")
+                "macos-arm64" -> listOf("macos-arm64", "macos_arm64", "dmg-arm64", "macos", "dmg", "pkg", "url")
+                "macos-x64" -> listOf("macos-x64", "macos_x64", "dmg-x64", "macos", "dmg", "pkg", "url")
+                "macos" -> {
+                    val archSpecific = if (isArm64Arch()) {
+                        listOf("macos-arm64", "macos_arm64", "dmg-arm64")
+                    } else {
+                        listOf("macos-x64", "macos_x64", "dmg-x64")
+                    }
+                    archSpecific + listOf("macos", "dmg", "pkg", "url")
+                }
                 else -> listOf("url")
             }
             for (k in key) {
@@ -173,10 +250,15 @@ internal object DesktopUpdateChecker {
         return null
     }
 
+    private fun isArm64Arch(): Boolean {
+        val arch = System.getProperty("os.arch").orEmpty().lowercase()
+        return arch == "aarch64" || arch == "arm64"
+    }
+
     private fun currentPlatformOs(): String = when {
         DesktopPlatform.isWindows -> "windows"
         DesktopPlatform.isLinux -> "linux"
-        DesktopPlatform.isMac -> "macos"
+        DesktopPlatform.isMac -> if (isArm64Arch()) "macos-arm64" else "macos-x64"
         else -> "unknown"
     }
 
@@ -189,8 +271,9 @@ internal object DesktopUpdateChecker {
     private class Parsed(val parts: List<Int>, val preRelease: Boolean)
 
     private fun parse(raw: String): Parsed {
-        val dash = raw.indexOf('-')
-        val base = if (dash >= 0) raw.substring(0, dash) else raw
+        val cleaned = raw.trim().removePrefix("v").removePrefix("V")
+        val dash = cleaned.indexOf('-')
+        val base = if (dash >= 0) cleaned.substring(0, dash) else cleaned
         return Parsed(base.split('.').map { it.toIntOrNull() ?: 0 }, dash >= 0)
     }
 

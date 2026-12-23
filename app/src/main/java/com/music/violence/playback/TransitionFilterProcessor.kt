@@ -7,6 +7,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.music.violence.playback.audio.AudioBlock
 import com.music.violence.playback.audio.FloatAudioProcessor
+import com.music.violence.playback.audio.NativeAudioDsp
 import com.music.violence.playback.audio.PcmBoundary
 import java.nio.ByteOrder
 import kotlin.math.exp
@@ -32,6 +33,12 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
 
     @Volatile
     private var targetHighPassHz: Float = OFF_HZ
+
+    @Volatile
+    private var nativeHandle: Long = if (NativeAudioDsp.available) NativeAudioDsp.transitionCreate() else 0L
+
+    @Volatile
+    private var nativeFiltering: Boolean = false
 
     private var channelCount = 0
     private var sampleRate = 0
@@ -124,8 +131,12 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
     fun open() = setCutoffs(OPEN_HZ, OFF_HZ)
 
     val isFiltering: Boolean
-        get() = targetLowPassHz < OPEN_HZ || targetHighPassHz > OFF_HZ ||
-            currentLowPassHz < OPEN_HZ - SETTLED_HZ || currentHighPassHz > OFF_HZ + SETTLED_HZ
+        get() = if (nativeHandle != 0L) {
+            targetLowPassHz < OPEN_HZ || targetHighPassHz > OFF_HZ || nativeFiltering
+        } else {
+            targetLowPassHz < OPEN_HZ || targetHighPassHz > OFF_HZ ||
+                currentLowPassHz < OPEN_HZ - SETTLED_HZ || currentHighPassHz > OFF_HZ + SETTLED_HZ
+        }
 
     /**
      * Engages the echo out, or moves it: [delaySeconds] between repeats, [send]
@@ -139,9 +150,11 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
      */
     fun setEcho(delaySeconds: Float, send: Float, dry: Float) {
         if (delaySeconds != echoSeconds || !echoEngaged) {
-            val frames = (delaySeconds.coerceIn(0f, MAX_ECHO_SECONDS) * echoFormatRate).toInt()
-            val needed = frames * echoFormatChannels
-            if (needed > echoRing.size) pendingEchoRing = FloatArray(needed)
+            if (nativeHandle == 0L) {
+                val frames = (delaySeconds.coerceIn(0f, MAX_ECHO_SECONDS) * echoFormatRate).toInt()
+                val needed = frames * echoFormatChannels
+                if (needed > echoRing.size) pendingEchoRing = FloatArray(needed)
+            }
             echoSeconds = delaySeconds
             echoGeneration++
         }
@@ -161,28 +174,37 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
         echoTargetDry = 1f
     }
 
-    /**
-     * Configures the Float32 DSP engine for [sampleRate] and [channelCount].
-     */
-    fun configure(sampleRate: Int, channelCount: Int) {
-        this.sampleRate = sampleRate
-        this.channelCount = channelCount
+    private fun ensureFallbackBuffers() {
         val requiredSize = channelCount * STAGES * 2
         if (lowState.size != requiredSize) {
             lowState = FloatArray(requiredSize)
             highState = FloatArray(requiredSize)
         }
-        currentLowPassHz = targetLowPassHz
-        currentHighPassHz = targetHighPassHz
         if (echoLow.size != channelCount) {
             echoLow = FloatArray(channelCount)
             echoHigh = FloatArray(channelCount)
         }
         echoLowCoefficient = onePole(ECHO_LOW_PASS_HZ, sampleRate)
         echoHighCoefficient = onePole(ECHO_HIGH_PASS_HZ, sampleRate)
-        // A new format invalidates the ring's length in frames.
+    }
+
+    /**
+     * Configures the Float32 DSP engine for [sampleRate] and [channelCount].
+     */
+    fun configure(sampleRate: Int, channelCount: Int) {
+        this.sampleRate = sampleRate
+        this.channelCount = channelCount
         echoFormatRate = sampleRate
         echoFormatChannels = channelCount
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.transitionConfigure(h, sampleRate, channelCount, targetLowPassHz, targetHighPassHz, echoGeneration)
+            return
+        }
+        ensureFallbackBuffers()
+        currentLowPassHz = targetLowPassHz
+        currentHighPassHz = targetHighPassHz
+        // A new format invalidates the ring's length in frames.
         echoSeenGeneration = echoGeneration - 1
     }
 
@@ -193,6 +215,28 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
     fun process(block: AudioBlock) {
         val frameCount = block.frameCount
         if (frameCount == 0 || channelCount < 1 || sampleRate <= 0) return
+        val h = nativeHandle
+        if (h != 0L) {
+            val targetLow = targetLowPassHz
+            val targetHigh = targetHighPassHz
+            val echo = echoEngaged
+            if (!echo && !nativeFiltering && targetLow >= OPEN_HZ && targetHigh <= OFF_HZ) {
+                return
+            }
+            nativeFiltering = NativeAudioDsp.transitionProcessF32(
+                h,
+                block.samples,
+                frameCount,
+                targetLow,
+                targetHigh,
+                echo,
+                echoTargetSend,
+                echoTargetDry,
+                echoSeconds,
+                echoGeneration,
+            )
+            return
+        }
         filter(block, frameCount)
         if (echoEngaged) echo(block, frameCount)
     }
@@ -251,6 +295,11 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.transitionFlush(h, targetLowPassHz, targetHighPassHz, echoGeneration)
+            nativeFiltering = targetLowPassHz < OPEN_HZ || targetHighPassHz > OFF_HZ
+        }
         lowState.fill(0f)
         highState.fill(0f)
         currentLowPassHz = targetLowPassHz
@@ -261,6 +310,11 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
 
     override fun onReset() {
         parkEcho()
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.transitionReset(h, echoGeneration)
+            nativeFiltering = false
+        }
         echoSeenGeneration = echoGeneration - 1
         targetLowPassHz = OPEN_HZ
         targetHighPassHz = OFF_HZ
@@ -268,6 +322,15 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
         highState = FloatArray(0)
         channelCount = 0
         sampleRate = 0
+    }
+
+    @Suppress("deprecation")
+    protected fun finalize() {
+        val h = nativeHandle
+        if (h != 0L) {
+            nativeHandle = 0L
+            NativeAudioDsp.transitionDestroy(h)
+        }
     }
 
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
@@ -279,6 +342,33 @@ class TransitionFilterProcessor : BaseAudioProcessor() {
 
         val targetLow = targetLowPassHz
         val targetHigh = targetHighPassHz
+        val h = nativeHandle
+        if (h != 0L && inputBuffer.isDirect && outputBuffer.isDirect) {
+            val inPos = inputBuffer.position()
+            val outPos = outputBuffer.position()
+            nativeFiltering = NativeAudioDsp.transitionProcessI16Direct(
+                h,
+                inputBuffer,
+                inPos,
+                inputBuffer.remaining(),
+                outputBuffer,
+                outPos,
+                outputBuffer.remaining(),
+                frameCount,
+                targetLow,
+                targetHigh,
+            )
+            val bytes = frameCount * bytesPerFrame
+            inputBuffer.position(inPos + bytes)
+            outputBuffer.position(outPos + bytes)
+            outputBuffer.flip()
+            return
+        }
+        if (lowState.size != channelCount * STAGES * 2) {
+            ensureFallbackBuffers()
+            currentLowPassHz = targetLowPassHz
+            currentHighPassHz = targetHighPassHz
+        }
         val parked = targetLow >= OPEN_HZ && targetHigh <= OFF_HZ &&
             currentLowPassHz >= OPEN_HZ - SETTLED_HZ && currentHighPassHz <= OFF_HZ + SETTLED_HZ
         if (parked) {

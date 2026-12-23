@@ -26,14 +26,17 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material3.Button
+import com.music.violence.ui.eglass.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.music.violence.ui.eglass.DropdownMenu
+import com.music.violence.ui.eglass.DropdownMenuItem
+import com.music.violence.ui.eglass.GlassMenu
+import com.music.violence.ui.eglass.GlassMenuEntry
+import com.music.violence.ui.eglass.enhancedGlass
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.music.violence.ui.eglass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -141,47 +144,94 @@ fun ReorderPlaylistPage(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (original.size > 1) Box {
-                IconButton(onClick = { sortMenu = true }, enabled = !saving) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Sort,
-                        contentDescription = stringResource(R.string.sort_songs),
-                        tint = palette.onBackground,
-                    )
-                }
-                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                    listOf(
+            if (original.size > 1) {
+                if (enhancedGlass()) {
+                    val entries = listOf(
                         PlaylistSort.TITLE to R.string.sort_title,
                         PlaylistSort.ARTIST to R.string.sort_artist,
                         PlaylistSort.ALBUM to R.string.sort_album,
                         PlaylistSort.DURATION to R.string.sort_duration,
-                    ).forEach { (key, label) ->
-                        DropdownMenuItem(
-                            text = { Text(stringResource(label)) },
-                            trailingIcon = if (sortKey == key) {
+                    ).map { (key, label) ->
+                        GlassMenuEntry(
+                            label = stringResource(label),
+                            checked = sortKey == key,
+                            icon = if (sortKey == key) {
                                 {
                                     Icon(
                                         if (descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
                                         contentDescription = null,
                                     )
                                 }
-                            } else null,
-                            onClick = {
-                                sortMenu = false
-                                applySort(key)
+                            } else {
+                                null
                             },
+                            onClick = { applySort(key) },
                         )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.sort_original)) },
+                    } + GlassMenuEntry(
+                        label = stringResource(R.string.sort_original),
+                        checked = sortKey == null,
+                        separatorBefore = true,
                         onClick = {
-                            sortMenu = false
                             sortKey = null
                             descending = false
                             order.clear()
                             order.addAll(original)
                         },
                     )
+                    GlassMenu(
+                        entries = entries,
+                        trigger = { open ->
+                            IconButton(onClick = open, enabled = !saving) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = stringResource(R.string.sort_songs),
+                                    tint = palette.onBackground,
+                                )
+                            }
+                        },
+                    )
+                } else Box {
+                    IconButton(onClick = { sortMenu = true }, enabled = !saving) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Sort,
+                            contentDescription = stringResource(R.string.sort_songs),
+                            tint = palette.onBackground,
+                        )
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        listOf(
+                            PlaylistSort.TITLE to R.string.sort_title,
+                            PlaylistSort.ARTIST to R.string.sort_artist,
+                            PlaylistSort.ALBUM to R.string.sort_album,
+                            PlaylistSort.DURATION to R.string.sort_duration,
+                        ).forEach { (key, label) ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(label)) },
+                                trailingIcon = if (sortKey == key) {
+                                    {
+                                        Icon(
+                                            if (descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                                            contentDescription = null,
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    sortMenu = false
+                                    applySort(key)
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.sort_original)) },
+                            onClick = {
+                                sortMenu = false
+                                sortKey = null
+                                descending = false
+                                order.clear()
+                                order.addAll(original)
+                            },
+                        )
+                    }
                 }
             }
             // The page's filled pill — white with dark text, as its Play is.

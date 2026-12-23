@@ -155,6 +155,7 @@
     <string name="update_ready_body">Violence %1$s is ready to install.</string>
     <string name="update_failed_body">Couldn’t download Violence %1$s.</string>
     <string name="download_now">Download Now</string>
+    <string name="update_now">Update Now</string>
     <string name="install_now">Install Now</string>
     <string name="later">Later</string>
     <string name="remind_me_later">Remind Me Later</string>
@@ -326,8 +327,12 @@
     <string name="app_icon_default">Default</string>
     <string name="app_icon_minimal">Minimal</string>
     <string name="app_icon_blue" translatable="false">Blue</string>
-    <string name="app_icon_red" translatable="false">Red</string>
-    <string name="app_icon_pink" translatable="false">Pink</string>
+    <string name="app_icon_crimson" translatable="false">Crimson</string>
+    <string name="app_icon_ember" translatable="false">Ember</string>
+    <string name="app_icon_copper" translatable="false">Copper</string>
+    <string name="app_icon_porcelain" translatable="false">Porcelain</string>
+    <string name="app_icon_cream" translatable="false">Cream</string>
+    <string name="app_icon_obsidian" translatable="false">Obsidian</string>
     <string name="app_icon_monochrome" translatable="false">Monochrome</string>
     <string name="app_icon_orb_yellow" translatable="false">Orb Yellow</string>
     <string name="app_icon_orb_violet" translatable="false">Orb Violet</string>
@@ -406,6 +411,8 @@
     <string name="system">System</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
+    <string name="full_screen_cover_pages">Full-screen album &amp; playlist art</string>
+    <string name="full_screen_cover_pages_subtitle">The whole cover across the top of album and playlist pages, never cropped</string>
     <string name="full_screen_cover_art_subtitle">Runs the cover to the edges of the player instead of a square sleeve</string>
     <string name="animated_cover_art_subtitle">Plays the looping video some releases ship instead of a still sleeve</string>
     <string name="dont_repeat_songs_subtitle">AutoPlay won’t suggest a song already played or suggested this session</string>
@@ -820,6 +827,17 @@
     <string name="replay_songs_end"> filled your month.</string>
     <string name="replay_songs_end_week"> filled your week.</string>
     <string name="replay_songs_start">In total, </string>
+    <string name="replay_top_artists_of">Your Top Artists of %1$s</string>
+    <string name="replay_top_songs_of">Your Top Songs of %1$s</string>
+    <string name="replay_top_albums_of">Your Top Albums of %1$s</string>
+    <string name="replay_top_genres_of">Your Top Genres of %1$s</string>
+    <string name="replay_artists_by_month">Your Top Artists by Month</string>
+    <string name="replay_songs_by_month">Your Top Songs by Month</string>
+    <string name="replay_hero_week">Replay your week in music.</string>
+    <string name="replay_hero_month">Replay your month in music.</string>
+    <string name="replay_hero_year">Replay your year in music.</string>
+    <string name="replay_hero_all">Replay your music.</string>
+    <string name="replay_highlight_reel">Highlight Reel</string>
     <string name="replay_summary_start">Your </string>
     <string name="replay_summary_end_week">week</string>
     <string name="saved">Saved</string>
@@ -1076,6 +1094,49 @@
     <string name="save_synced_lyrics_with_downloads_subtitle">Saves .lyrics.json alongside downloaded audio files for instant offline sync</string>
     <string name="pause_background_visuals">Pause background visuals when hidden / screen off</string>
     <string name="pause_background_visuals_subtitle">Halts Skia animations, canvas video and shaders when the screen is off or app is in background</string>
+    <string name="hide_player_handle">Hide player drag bar</string>
+    <string name="hide_player_handle_subtitle">Removes the small bar at the top of the main player. Swiping down still closes it</string>
+    <string name="holo_share_card_title">Reflective share card</string>
+    <string name="holo_share_card_subtitle">Interactive brushed-glass reflective card with artwork and song stats above song share options</string>
+    <string name="holo_share_card_foil_style">Foil pattern</string>
+    <string name="holo_share_card_foil_prism">Prism</string>
+    <string name="holo_share_card_foil_shards">Shards</string>
+    <string name="holo_share_card_foil_gold">Gold</string>
+    <string name="holo_share_card_foil_glitter">Glitter</string>
+    <string name="holo_share_card_gyro">Gyroscope tilt</string>
+    <string name="holo_share_card_gyro_subtitle">Tilt the card by moving your phone in addition to dragging it</string>
+    <string name="holo_share_card_show_plays">Plays &amp; listen time</string>
+    <string name="holo_share_card_show_plays_subtitle">Show total play count and time spent listening on the card</string>
+    <string name="holo_share_card_show_rank">All-time rank</string>
+    <string name="holo_share_card_show_rank_subtitle">Show the track\'s rank badge and stat chip from your Replay history</string>
+    <string name="holo_share_card_show_meta">Album &amp; duration</string>
+    <string name="holo_share_card_show_meta_subtitle">Show the album name and track length beneath the artist</string>
+    <string name="holo_share_card_show_liked">Liked badge</string>
+    <string name="holo_share_card_show_liked_subtitle">Show a heart badge when the song is in your liked tracks</string>
+    <string name="ui_effects_title">UI Effects</string>
+    <string name="ui_effects_subtitle">%1$d of %2$d enabled · Tap to expand</string>
+    <string name="ui_effect_pixel_card">Pixel Card</string>
+    <string name="ui_effect_pixel_card_subtitle">Twinkling pixel ripple on Top Picks and hero cards</string>
+    <string name="ui_effect_pixel_transition">Pixel Transition</string>
+    <string name="ui_effect_pixel_transition_subtitle">Mosaic pixel dissolve on Now Playing cover changes</string>
+    <string name="ui_effect_dither">Dither</string>
+    <string name="ui_effect_dither_subtitle">Animated Bayer-dithered accent wave behind pages</string>
+    <string name="ui_effect_spotlight_card">Spotlight Card</string>
+    <string name="ui_effect_spotlight_card_subtitle">Touch-tracking radial glow on Home and shelf cards</string>
+    <string name="ui_effect_blur_text">Blur Text</string>
+    <string name="ui_effect_blur_text_subtitle">Blur-to-sharp entrance on welcome and section headings</string>
+    <string name="ui_effect_split_text">Split Text</string>
+    <string name="ui_effect_split_text_subtitle">Staggered spring character rise on the Home wordmark</string>
+    <string name="ui_effect_shiny_text">Shiny Text</string>
+    <string name="ui_effect_shiny_text_subtitle">Metallic light sweep across the Now Playing track title</string>
+    <string name="ui_effect_decrypted_text">Decrypted Text</string>
+    <string name="ui_effect_decrypted_text_subtitle">Cipher scramble reveal on mini player artist and card labels</string>
+    <string name="ui_effect_animated_list">Animated List</string>
+    <string name="ui_effect_animated_list_subtitle">Smooth staggered slide and scale reveal on song rows</string>
+    <string name="ui_effect_number_ticker">Number Ticker</string>
+    <string name="ui_effect_number_ticker_subtitle">Smooth counting roll-up on Replay stats and share cards</string>
+    <string name="ui_effect_pixel_blast">Pixel Blast (NFC)</string>
+    <string name="ui_effect_pixel_blast_subtitle">Green or red pixel shockwave on NFC share success or failure</string>
     <string name="constrain_image_cache_memory">Constrain image cache memory</string>
     <string name="constrain_image_cache_memory_subtitle">Downsamples decoded album art strictly to widget dimensions and caps memory allocation</string>
     <string name="playlist_sync_ask_title">New songs in %1$s: %2$d</string>
@@ -1285,7 +1346,7 @@
     <string name="spotify_import_language_preference" translatable="false">Language preference</string>
     <string name="spotify_import_language_hint" translatable="false">e.g. Punjabi, Marathi, Korean…</string>
     <string name="spotify_library_subtitle">Your Spotify playlists</string>
-    <string name="onboarding_title">Millions of songs, stream on Violence</string>
+    <string name="onboarding_title">Deep dive into Violence</string>
     <string name="onboarding_name_prompt">What should we call you?</string>
     <string name="onboarding_name_hint">Your name</string>
     <string name="onboarding_name_footer">Friends see this when you Listen Together. You can change it later in Settings.</string>
@@ -1295,6 +1356,31 @@
     <string name="onboarding_sign_in_google">Sign in with Google</string>
     <string name="onboarding_skip_sign_in">Skip sign in</string>
     <string name="onboarding_back">Back</string>
+    <string name="onboarding_style_title">Pick your look</string>
+    <string name="onboarding_style_body">Choose how Violence feels across your library and player. You can fine-tune everything in Appearance.</string>
+    <string name="onboarding_look_label">Visual style</string>
+    <string name="onboarding_look_pixelfall">Pixelfall</string>
+    <string name="onboarding_look_style">Floating Glows</string>
+    <string name="onboarding_look_minimal">Minimal</string>
+    <string name="onboarding_theme_label">Theme</string>
+    <string name="onboarding_audio_title">Tune your sound</string>
+    <string name="onboarding_audio_body">Set your preferred streaming quality and player visuals before you dive in.</string>
+    <string name="onboarding_quality_label">Streaming quality</string>
+    <string name="onboarding_finish">Get started</string>
+    <string name="replay_onboarding">Run onboarding again</string>
+    <string name="replay_onboarding_subtitle">Walk through name, look, audio quality and sign-in setup</string>
+    <string name="onboarding_preview_label">Live preview</string>
+    <string name="onboarding_feature_lossless">Lossless Audio</string>
+    <string name="onboarding_feature_lyrics">Synced Lyrics</string>
+    <string name="onboarding_feature_pixelfall">Pixelfall</string>
+    <string name="onboarding_feature_jam">Listen Together</string>
+    <string name="preview_best_part">Preview Best Part</string>
+    <string name="stop_best_part_preview">Stop Best Part preview</string>
+    <string name="handoff_title">Continue on another device</string>
+    <string name="handoff_subtitle">Start a handoff link to pick up playback on Desktop or Web</string>
+    <string name="handoff_ready">Handoff ready · Code %1$s</string>
+    <string name="show_smart_playlists">Show Smart Playlists</string>
+    <string name="show_smart_playlists_subtitle">Show On Repeat, Forgotten Favorites and Deep Cuts in Library</string>
     <string name="song_info">Song Info</string>
     <string name="song_info_album">Album</string>
     <string name="song_info_release_date">Release date</string>
@@ -1518,4 +1604,85 @@
     <string name="sort_duration">Length</string>
     <string name="sort_original">Original order</string>
     <string name="sort_default_reversed">Reverse order</string>
+    <string name="radio">Radio</string>
+    <string name="add_playlist">Add playlist</string>
+    <string name="new_library_title">New Library (experimental)</string>
+    <string name="new_library_subtitle">A Pixelfall Replay panel, one + for playlists, and pinned artists</string>
+    <string name="new_library_subscriptions">Show Subscriptions</string>
+    <string name="new_library_subscriptions_subtitle">Adds the Subscriptions shelf to the new Library</string>
+    <string name="pinned_artist_limit">Only %1$d artists can be pinned</string>
+    <string name="replay_on_repeat">On repeat: %1$s</string>
+    <string name="friends_online_header">Online friends</string>
+    <string name="friends_online_turn_on">Turn on online friends</string>
+    <string name="friends_online_turn_on_subtitle">Send requests, see what friends play and invite them to a Jam</string>
+    <string name="friends_online_turn_on_body">Your profile name, avatar and colour are sent to your Jam server. Your profile gets a new ID, so friends you added earlier need to scan your new code.</string>
+    <string name="friends_online_confirm">Turn on</string>
+    <string name="friends_online_restore">I have a recovery code</string>
+    <string name="friends_online_restore_hint">Recovery code</string>
+    <string name="friends_online_restore_confirm">Restore</string>
+    <string name="friends_online_need_profile">Create your profile first</string>
+    <string name="friends_online_need_server">Set up the Jam server in Listen together first</string>
+    <string name="friends_online_share">Share what I\'m listening to</string>
+    <string name="friends_online_share_subtitle">Only your friends see it. No history is kept.</string>
+    <string name="friends_online_code">Recovery code</string>
+    <string name="friends_online_code_subtitle">Moves your friends to a new phone</string>
+    <string name="friends_online_code_body">Keep this somewhere safe and show it to nobody: anyone who has it can act as you.</string>
+    <string name="friends_online_copy">Copy</string>
+    <string name="friends_online_copied">Recovery code copied</string>
+    <string name="friends_online_turn_off">Turn off online friends</string>
+    <string name="friends_online_turn_off_body">Your online account, friendships and requests are deleted from the server. The list on this phone stays.</string>
+    <string name="friends_online_turn_off_confirm">Turn off</string>
+    <string name="friends_online_turn_off_local">The server could not be reached. Turn off on this phone only? Your account stays on the server.</string>
+    <string name="friends_online_footer">Only your name, avatar and colour are stored on the server. Your photo stays on this phone.</string>
+    <string name="friends_online_clear_body">Everybody is removed from this phone, and your online friendships end.</string>
+    <string name="friends_online_requests">Friend requests</string>
+    <string name="friends_online_wants">Wants to be your friend</string>
+    <string name="friends_online_accept">Accept</string>
+    <string name="friends_online_decline">Decline</string>
+    <string name="friends_online_waiting">Waiting for an answer</string>
+    <string name="friends_online_cancel_request">Cancel request</string>
+    <string name="friends_online_sent">Request sent</string>
+    <string name="friends_online_not_yet">Not connected online</string>
+    <string name="friends_online_send_request">Send friend request</string>
+    <string name="friends_online_now_friends">You and %1$s are now friends</string>
+    <string name="friends_online_request_sent_to">Request sent to %1$s</string>
+    <string name="friends_online_they_off">%1$s hasn\'t turned on online friends yet</string>
+    <string name="friends_online_new_request">%1$s wants to be friends</string>
+    <string name="friends_online_listening">Listening to %1$s</string>
+    <string name="friends_online_play">Play this song</string>
+    <string name="friends_online_invite">Invite to my Jam</string>
+    <string name="friends_online_invited">Invitation sent to %1$s</string>
+    <string name="friends_online_invited_you">%1$s invited you to their Jam</string>
+    <string name="friends_online_error_unreachable">Couldn\'t reach the friends server</string>
+    <string name="friends_online_error_disabled">This server doesn\'t offer online friends yet</string>
+    <string name="friends_online_error_no_account">This account is no longer on the server. Turn online friends off and on again.</string>
+    <string name="friends_online_error_bad_code">That isn\'t a recovery code</string>
+    <string name="friends_online_error_unknown_code">No account was found for that code</string>
+    <string name="friends_online_error_busy">Too many tries. Wait a minute and try again.</string>
+    <string name="friends_online_error_resting">Online friends are paused until next month: the server has used this month\'s data. Jam still works.</string>
+    <string name="friends_online_error_full">That can\'t be done: a list or the server is full</string>
+    <string name="friends_online_error_generic">Something went wrong. Try again.</string>
+    <!-- Enhanced Liquid Glass (experimental) -->
+    <string name="eg_title">Enhanced Liquid Glass</string>
+    <string name="eg_subtitle">Every button, switch, menu, dialog and toast in the glass of Liquid Glass UI. The full lens needs Android 13.</string>
+    <string name="eg_nfc_waiting">Hold the backs of the two phones together</string>
+    <string name="eg_server_title">Party server</string>
+    <string name="eg_server_default">Connected to the default party server.</string>
+    <string name="eg_server_custom">Connected to your own party server.</string>
+    <string name="eg_server_fallback">Your server didn\'t answer, so the default one is in use.</string>
+    <string name="eg_server_offline">The party server can\'t be reached.</string>
+    <string name="eg_server_checking">Checking the party server…</string>
+    <string name="eg_notifications">Notifications</string>
+    <string name="eg_show_less">Show less</string>
+    <string name="eg_clear">Clear</string>
+    <string name="eg_dismiss">Dismiss</string>
+    <string name="eg_search">Search</string>
+    <string name="eg_clearing">Clearing</string>
+    <string name="eg_cleared">Cleared</string>
+    <string name="eg_failed">Failed</string>
+    <string name="eg_slide_clear">Slide to clear</string>
+    <string name="eg_slide_sign_out">Slide to sign out</string>
+    <string name="eg_slide_disconnect">Slide to disconnect</string>
+    <string name="eg_slide_delete_profile">Slide to delete profile</string>
+    <string name="eg_slide_clear_friends">Slide to clear friends</string>
 </resources>

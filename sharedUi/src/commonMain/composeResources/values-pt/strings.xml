@@ -198,4 +198,14 @@
     <string name="search_library_empty">Pesquise as músicas da sua pasta de Música local.</string>
     <string name="search_library_hint">Músicas, artistas e álbuns</string>
     <string name="search_library_no_results">Nada na Música local corresponde a “%1$s”.</string>
+    <string name="radio">Rádio</string>
+    <string name="radio_mixes">Mixes para você</string>
+    <string name="radio_artist_stations">Estações de artistas</string>
+    <string name="radio_artist_label">Rádio de %1$s</string>
+    <string name="radio_song_stations">Do que você ouviu há pouco</string>
+    <string name="radio_genre_stations">Estações por gênero</string>
+    <string name="radio_sign_in">Faça login no YouTube Music para ter estações com base no que você ouve</string>
+    <string name="pin">Fixar</string>
+    <string name="unpin">Desafixar</string>
+    <string name="library_no_playlists">Ainda não há playlists. Toque em + no topo para criar ou importar uma.</string>
 </resources>

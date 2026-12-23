@@ -33,11 +33,17 @@ class AccentEngineTest {
             // accentSoft is the accent at 22 percent alpha.
             assertEquals(name, 56, AccentMath.alpha(t.accentSoft))
             assertEquals(name, AccentMath.red(t.accent), AccentMath.red(t.accentSoft))
-            // The glow is never lighter than the accent and never over-saturated.
-            val accentHsl = AccentMath.toHsl(t.accent)
-            val glowHsl = AccentMath.toHsl(t.glowColor)
-            assertTrue("$name glow l ${glowHsl.l} vs ${accentHsl.l}", glowHsl.l <= accentHsl.l * 0.8f + 0.02f)
-            assertTrue("$name glow s ${glowHsl.s}", glowHsl.s <= 0.86f)
+            // The glow is perceptually deeper than the accent and bounded in chroma.
+            if (!t.neutral) {
+                val accentOk = AccentMath.toOklch(t.accent)
+                val glowOk = AccentMath.toOklch(t.glowColor)
+                assertTrue("$name glow l ${glowOk.l} vs ${accentOk.l}", glowOk.l <= accentOk.l + 0.01f)
+                assertTrue("$name glow c ${glowOk.c}", glowOk.c <= 0.23f)
+            } else {
+                val accentHsl = AccentMath.toHsl(t.accent)
+                val glowHsl = AccentMath.toHsl(t.glowColor)
+                assertTrue("$name glow l ${glowHsl.l} vs ${accentHsl.l}", glowHsl.l <= accentHsl.l * 0.8f + 0.02f)
+            }
         }
     }
 
@@ -49,9 +55,9 @@ class AccentEngineTest {
                 continue
             }
             assertFalse(p.name, t.neutral)
-            val hsl = AccentMath.toHsl(t.accent)
-            assertTrue(p.name, hsl.s in 0.54f..0.91f)
-            assertTrue(p.name, hsl.l in 0.44f..0.66f)
+            val ok = AccentMath.toOklch(t.accent)
+            assertTrue("${p.name} oklch.c=${ok.c}", ok.c in 0.08f..0.24f)
+            assertTrue("${p.name} oklch.l=${ok.l}", ok.l in 0.56f..0.88f)
         }
     }
 

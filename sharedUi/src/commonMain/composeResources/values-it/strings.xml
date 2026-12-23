@@ -198,4 +198,14 @@
     <string name="search_library_empty">Cerca i brani nella cartella Musica locale.</string>
     <string name="search_library_hint">Brani, artisti e album</string>
     <string name="search_library_no_results">Nulla in Musica locale corrisponde a «%1$s».</string>
+    <string name="radio">Radio</string>
+    <string name="radio_mixes">Mix per te</string>
+    <string name="radio_artist_stations">Stazioni degli artisti</string>
+    <string name="radio_artist_label">Radio %1$s</string>
+    <string name="radio_song_stations">Dai tuoi ascolti recenti</string>
+    <string name="radio_genre_stations">Stazioni per genere</string>
+    <string name="radio_sign_in">Accedi a YouTube Music per stazioni basate sui tuoi ascolti</string>
+    <string name="pin">Fissa</string>
+    <string name="unpin">Rimuovi fissaggio</string>
+    <string name="library_no_playlists">Ancora nessuna playlist. Tocca + in alto per crearne o importarne una.</string>
 </resources>

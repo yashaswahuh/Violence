@@ -16,7 +16,7 @@ export async function buildViolenceAuthHeaders(
   requestUrl: string,
   {
     method = 'GET',
-    appVersion = '0.9.5',
+    appVersion = '1.0.0',
     secret = DEFAULT_LOCK_SECRET,
     timestampSec = Math.floor(Date.now() / 1000),
     nonce = randomNonce(),

@@ -41,12 +41,6 @@ internal object DesktopAwtTray {
                 val created = TrayIcon(art, tooltip, null).apply {
                     isImageAutoSize = true
                     addMouseListener(object : MouseAdapter() {
-                        override fun mousePressed(e: MouseEvent) {
-                            if (e.isPopupTrigger || e.button == MouseEvent.BUTTON3) {
-                                showFlyout()
-                            }
-                        }
-
                         override fun mouseReleased(e: MouseEvent) {
                             if (e.isPopupTrigger || e.button == MouseEvent.BUTTON3) {
                                 showFlyout()

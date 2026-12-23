@@ -48,11 +48,11 @@ internal object DesktopArtworkCache {
     private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
 
     internal val defaultBudgetBytes: Long =
-        (Runtime.getRuntime().maxMemory() / 6).coerceIn(32L * 1024 * 1024, 128L * 1024 * 1024)
+        (Runtime.getRuntime().maxMemory() / 10).coerceIn(12L * 1024 * 1024, 24L * 1024 * 1024)
 
     internal val budgetBytes: Long
         get() = if (DesktopAppearanceSettings.constrainImageCacheMemory.value) {
-            16L * 1024 * 1024
+            10L * 1024 * 1024
         } else {
             defaultBudgetBytes
         }
@@ -65,6 +65,11 @@ internal object DesktopArtworkCache {
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(input.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Trims decoded artwork in RAM down to [targetBytes] without touching the disk cache. */
+    fun trimMemory(targetBytes: Long = 8L * 1024 * 1024) {
+        images.trimTo(targetBytes)
     }
 
     /** Clears both in-memory LRU and persistent disk cache. */

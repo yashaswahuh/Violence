@@ -1,6 +1,7 @@
 package com.music.violence.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -52,7 +53,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.foundation.border
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -534,33 +537,97 @@ internal fun LyricsStatusWithChange(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = status,
-            style = MaterialTheme.typography.titleMedium,
-            color = LocalPlayerTint.current.copy(alpha = 0.55f),
-            textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .then(
-                    if (onStatusClick != null) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            haptics.play(Haptic.Select)
-                            onStatusClick()
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
-        )
+    val singEnabled by com.music.violence.playback.SingModeState.enabled.collectAsStateWithLifecycle()
+    val vocalLevel by com.music.violence.playback.SingModeState.vocalLevel.collectAsStateWithLifecycle()
+
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = status,
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalPlayerTint.current.copy(alpha = 0.55f),
+                textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (onStatusClick != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.play(Haptic.Select)
+                                onStatusClick()
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+            // Strictly opt-in: never auto-enabled when opening lyrics.
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (singEnabled) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f),
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = if (singEnabled) 0.55f else 0.16f),
+                        shape = CircleShape,
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        haptics.play(Haptic.Select)
+                        com.music.violence.playback.SingModeState.toggle()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = null,
+                    tint = LocalPlayerTint.current.copy(alpha = if (singEnabled) 0.96f else 0.70f),
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "Sing",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LocalPlayerTint.current.copy(alpha = if (singEnabled) 0.96f else 0.70f),
+                    maxLines = 1,
+                )
+            }
+        }
+        AnimatedVisibility(visible = singEnabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Vocals",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalPlayerTint.current.copy(alpha = 0.62f),
+                )
+                ThinSlider(
+                    value = vocalLevel,
+                    onValueChange = com.music.violence.playback.SingModeState::setVocalLevel,
+                    idleHeight = 5.dp,
+                    activeHeight = 9.dp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 
@@ -1935,6 +2002,14 @@ internal fun LyricsPanel(
     // every line while the reader's place in the song is unchanged, and a reset
     // here would snap the panel back to the top mid-read.
     var placed by remember(trackKey) { mutableStateOf(false) }
+    // A panel kept offscreen outlives its song: the next one starts at its top
+    // and following, as a freshly built panel would.
+    LaunchedEffect(trackKey) {
+        if (!active) {
+            browsingByDrag = false
+            listState.scrollToItem(0)
+        }
+    }
     // Unsynced text has no line to hold anywhere, and centred it would only
     // open with half a screen of nothing above the first verse.
     val centered = centerFocus && isSynced

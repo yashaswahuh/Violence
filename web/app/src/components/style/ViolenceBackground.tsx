@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useArtworkColor } from '@/lib/artworkColor';
 import { usePlayer } from '@/state/player';
 import { useViolenceStyle } from '@/state/violenceStyle';
+import { useUi } from '@/state/ui';
 import { AccentEngine, AccentMath, type AccentTokens } from '@/styles/violenceStyle';
+import { PixelfallCanvas } from './PixelfallCanvas';
+import { useSongPixelfallPalette } from './usePixelfallPalette';
 
 const reducedMotionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 function useReducedMotion(): boolean {
@@ -34,6 +37,8 @@ function parseRgb(colorStr: string | null | undefined): string | null {
 export function ViolenceBackground() {
   const style = useViolenceStyle((s) => s.style);
   const artworkUrl = usePlayer((s) => s.nowPlaying?.artworkUrl ?? null);
+  const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
+  const fullScreen = useUi((s) => s.fullScreen);
 
   // Debounce artworkUrl (400ms) matching Android's SONG_DEBOUNCE_MS
   const [stableUrl, setStableUrl] = useState<string | null>(artworkUrl);
@@ -76,6 +81,13 @@ export function ViolenceBackground() {
     [resolvedColor],
   );
 
+  const pixelfallPalette = useSongPixelfallPalette(
+    style.pixelfall ? artworkUrl : null,
+    style.accentSource,
+    style.customColor,
+    style.pixelfallTrueColors,
+  );
+
   // Apply CSS custom properties to :root while Violence Style is enabled
   useEffect(() => {
     if (!style.enabled) return;
@@ -100,12 +112,33 @@ export function ViolenceBackground() {
     };
   }, [style.enabled, tokens]);
 
-  if (!style.enabled || style.background === 'OFF') {
+  const showPixelfall = style.pixelfall;
+  const showViolenceStyleBg = style.enabled && style.background !== 'OFF';
+  if (!showPixelfall && !showViolenceStyleBg) {
     return null;
   }
 
   const allowMotion = style.motion !== 'OFF' && !prefersStill;
   const isFlat = style.reduceTransparency;
+
+  if (showPixelfall) {
+    return (
+      <div
+        className="violence-background pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#05050a]"
+        data-style="pixelfall"
+        aria-hidden="true"
+      >
+        <PixelfallCanvas
+          palette={pixelfallPalette}
+          layout="page"
+          motion={allowMotion ? style.motion : 'OFF'}
+          intensity={style.intensity}
+          playing={playing}
+          running={!fullScreen}
+        />
+      </div>
+    );
+  }
 
   return (
     <div

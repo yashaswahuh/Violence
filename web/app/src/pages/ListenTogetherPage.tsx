@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Check, Copy, Crown, LogOut, UserMinus } from 'lucide-react';
+import { Check, Copy, Crown, LogOut, Share2, Smartphone, UserMinus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
@@ -50,16 +50,18 @@ export default function ListenTogetherPage() {
   const hasProfile = useProfile((s) => s.profile !== null);
   const signedIn = ytSignedIn || hasProfile;
 
+  const [handoffCode, setHandoffCode] = useState<string | null>(null);
+
   return (
     <div className={settingsUi.centered}>
       <PageHeader title="Listen Together" />
       <div className={settingsUi.body}>
         {state.code ? (
-          <InParty />
+          <InParty handoffNotice={handoffCode === state.code} />
         ) : inviteCode ? (
           <InviteCard code={inviteCode} server={inviteServer} signedIn={signedIn} />
         ) : (
-          <StartOrJoin signedIn={signedIn} />
+          <StartOrJoin signedIn={signedIn} onHandoff={setHandoffCode} />
         )}
         {state.serverWaking && <p className={lede}>Waking up the Jam server… this can take up to a minute.</p>}
         {state.error && <p className={error}>{state.error}</p>}
@@ -77,12 +79,34 @@ function SignInFirst() {
   );
 }
 
-function StartOrJoin({ signedIn }: { signedIn: boolean }) {
+function buildHandoffUrl(code: string, customServer: string | null): string {
+  const configured = inviteLink(code, customServer);
+  if (configured) return configured;
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const url = `${origin}${base}/party/${code.toUpperCase()}`;
+  return customServer ? `${url}?server=${encodeURIComponent(customServer)}` : url;
+}
+
+function StartOrJoin({ signedIn, onHandoff }: { signedIn: boolean; onHandoff: (code: string) => void }) {
   const navigate = useNavigate();
   const [code, setCode] = useState('');
   const [settings, setSettings] = useState(partySettings);
   const autoplay = usePlayer((s) => s.autoplay);
   const create = useMutation({ mutationFn: () => createParty({ autoplayEnabled: autoplay }) });
+  const handoff = useMutation({
+    mutationFn: async () => {
+      const createdCode = await createParty({ autoplayEnabled: autoplay, maxMembers: 2 });
+      const custom = partyServer() && partyServer() !== DEFAULT_SERVER ? partyServer() : null;
+      const url = buildHandoffUrl(createdCode, custom);
+      await navigator.clipboard?.writeText(url).catch(() => undefined);
+      onHandoff(createdCode);
+      if (typeof navigator.share === 'function') {
+        void navigator.share({ title: 'Violence Listen Together', url }).catch(() => undefined);
+      }
+      return createdCode;
+    },
+  });
   const join = useMutation({
     mutationFn: ({ codeToJoin, serverUrl }: { codeToJoin: string; serverUrl?: string | null }) =>
       joinParty(codeToJoin, serverUrl),
@@ -106,8 +130,20 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
             <span>Start a Party</span>
             <span className={settingsUi.rowDetail}>Whatever you’re playing comes with you.</span>
           </span>
-          <button className={primary} disabled={!signedIn || create.isPending} onClick={() => create.mutate()}>
+          <button className={primary} disabled={!signedIn || create.isPending || handoff.isPending} onClick={() => create.mutate()}>
             {create.isPending ? 'Starting…' : 'Start'}
+          </button>
+        </div>
+        <div className={settingsUi.row}>
+          <span className={settingsUi.rowText}>
+            <span className="inline-flex items-center gap-1.5">
+              <Smartphone size={14} className="text-secondary" />
+              Continue on another device
+            </span>
+            <span className={settingsUi.rowDetail}>One tap starts a 2-device handoff session and copies the link.</span>
+          </span>
+          <button className={primary} disabled={!signedIn || handoff.isPending || create.isPending} onClick={() => handoff.mutate()}>
+            {handoff.isPending ? 'Preparing…' : 'Handoff'}
           </button>
         </div>
         <form
@@ -243,17 +279,17 @@ function Avatar({
   );
 }
 
-function InParty() {
+function InParty({ handoffNotice = false }: { handoffNotice?: boolean }) {
   const state = useParty();
   const navigate = useNavigate();
-  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+  const [copied, setCopied] = useState<'code' | 'link' | null>(handoffNotice ? 'link' : null);
   const isHost = state.you?.isHost === true;
   const locked = controlsLocked(state);
   const custom = partyServer() && partyServer() !== DEFAULT_SERVER ? partyServer() : null;
-  const link = inviteLink(state.code!, custom);
+  const link = buildHandoffUrl(state.code!, custom);
   useEffect(() => {
     if (!copied) return;
-    const t = setTimeout(() => setCopied(null), 1500);
+    const t = setTimeout(() => setCopied(null), 2000);
     return () => clearTimeout(t);
   }, [copied]);
 
@@ -270,6 +306,9 @@ function InParty() {
     <>
       <div className={invite}>
         <p className={inviteCode}>{state.code}</p>
+        {handoffNotice && (
+          <p className="type-callout-emphasized text-key">Handoff ready · Code {state.code} copied</p>
+        )}
         <p className={settingsUi.footer}>{status}</p>
         <div className="flex flex-wrap justify-center gap-2">
           <button
@@ -279,14 +318,21 @@ function InParty() {
             {copied === 'code' ? <Check size={15} /> : <Copy size={15} />}
             {copied === 'code' ? 'Copied' : 'Copy code'}
           </button>
-          {link && (
+          <button
+            className="inline-flex items-center gap-1.5 rounded-pill bg-quaternary px-3.5 py-1.5 type-callout-emphasized"
+            onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied('link'))}
+            title={link}
+          >
+            {copied === 'link' ? <Check size={15} /> : <Copy size={15} />}
+            {copied === 'link' ? 'Handoff link copied' : 'Copy handoff link'}
+          </button>
+          {typeof navigator.share === 'function' && (
             <button
               className="inline-flex items-center gap-1.5 rounded-pill bg-quaternary px-3.5 py-1.5 type-callout-emphasized"
-              onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied('link'))}
-              title={link}
+              onClick={() => void navigator.share({ title: 'Violence Listen Together', url: link }).catch(() => undefined)}
             >
-              {copied === 'link' ? <Check size={15} /> : <Copy size={15} />}
-              {copied === 'link' ? 'Copied' : 'Copy invite link'}
+              <Share2 size={15} />
+              Share
             </button>
           )}
         </div>

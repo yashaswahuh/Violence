@@ -1,6 +1,10 @@
 package com.music.violence.desktop
 
+import com.music.violence.playback.SingModeState
+import com.music.violence.playback.audio.NativeAudioDsp
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /** The stereo widener, ported from Android's `SpatialAudioProcessor`. */
@@ -24,9 +28,23 @@ internal class DesktopSpatialAudio(private val channels: Int, sampleRate: Int) {
     private var lowpassLeft = 0f
     private var lowpassRight = 0f
 
+    @Volatile
+    private var nativeHandle: Long = if (applies && NativeAudioDsp.available) {
+        NativeAudioDsp.spatialCreate().also { h ->
+            if (h != 0L) NativeAudioDsp.spatialConfigure(h, sampleRate, channels)
+        }
+    } else {
+        0L
+    }
+
     /** Widens [count] interleaved samples where they lie. */
     fun process(samples: FloatArray, count: Int) {
         if (!enabled || !applies) return
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.spatialProcessF32(h, samples, count / channels)
+            return
+        }
         var index = 0
         while (index + 1 < count) {
             val left = samples[index]
@@ -53,11 +71,25 @@ internal class DesktopSpatialAudio(private val channels: Int, sampleRate: Int) {
     }
 
     fun reset() {
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.spatialFlush(h)
+            return
+        }
         delayLeft.fill(0f)
         delayRight.fill(0f)
         delayIndex = 0
         lowpassLeft = 0f
         lowpassRight = 0f
+    }
+
+    @Suppress("DEPRECATION")
+    protected fun finalize() {
+        val h = nativeHandle
+        if (h != 0L) {
+            nativeHandle = 0L
+            NativeAudioDsp.spatialDestroy(h)
+        }
     }
 
     private companion object {
@@ -200,5 +232,78 @@ internal class DesktopSilenceSkipper(private val channels: Int, sampleRate: Int)
 
         /** `DEFAULT_MIN_VOLUME_TO_KEEP_PERCENTAGE` of 10. */
         const val KEPT_VOLUME = 0.1f
+    }
+}
+
+/**
+ * Real-time Mid/Side vocal-band attenuator for opt-in Sing Mode.
+ * Uses an exact phase-complementary 1st-order crossover at 180 Hz on the Mid channel
+ * (`mid = bass + midHigh`), attenuating `midHigh` with a perceptual quadratic taper while
+ * preserving mono sub-bass (< 180 Hz) and stereo accompaniment (`Side`).
+ * Self-bypasses byte-identically when [SingModeState.enabled] is false.
+ */
+internal class DesktopVocalDuckProcessor {
+
+    private var sampleRate: Int = 48_000
+    private var channels: Int = 2
+    private var bassAlpha: Double = 0.023
+    private var bassState: Double = 0.0
+    private var smoothedLevel: Float = 1.0f
+
+    val isActive: Boolean
+        get() = SingModeState.enabled.value &&
+            SingModeState.vocalLevel.value < 0.99f &&
+            channels >= 2
+
+    fun configure(channels: Int, sampleRate: Int) {
+        this.channels = channels
+        this.sampleRate = if (sampleRate > 0) sampleRate else 48_000
+        bassAlpha = 1.0 - exp(-2.0 * PI * BASS_CUTOFF_HZ / this.sampleRate)
+        reset()
+    }
+
+    fun process(samples: FloatArray, count: Int) {
+        if (count <= 0 || channels < 2) return
+        val enabled = SingModeState.enabled.value
+        val targetLevel = if (enabled) SingModeState.vocalLevel.value.coerceIn(0f, 1f) else 1.0f
+        if (!enabled && smoothedLevel >= 0.999f) {
+            return
+        }
+
+        val limit = minOf(count, samples.size)
+        val stride = channels
+        val slew = 0.004f
+        var idx = 0
+        while (idx + 1 < limit) {
+            smoothedLevel += (targetLevel - smoothedLevel) * slew
+            val l = samples[idx].toDouble()
+            val r = samples[idx + 1].toDouble()
+            val mid = 0.5 * (l + r)
+            val side = 0.5 * (l - r)
+
+            // Exact complementary crossover: bass + midHigh == mid (zero phase inversion).
+            bassState += bassAlpha * (mid - bassState)
+            val bass = bassState
+            val midHigh = mid - bass
+
+            // Quadratic taper makes the slider feel linear in perceived loudness.
+            val vocalGain = (smoothedLevel * smoothedLevel).toDouble()
+            val sideBoost = 1.0 + (1.0 - smoothedLevel) * 0.28
+            val newMid = bass + midHigh * vocalGain
+            val newSide = side * sideBoost
+
+            samples[idx] = (newMid + newSide).toFloat()
+            samples[idx + 1] = (newMid - newSide).toFloat()
+            idx += stride
+        }
+    }
+
+    fun reset() {
+        bassState = 0.0
+        smoothedLevel = if (SingModeState.enabled.value) SingModeState.vocalLevel.value else 1.0f
+    }
+
+    private companion object {
+        const val BASS_CUTOFF_HZ = 180.0
     }
 }

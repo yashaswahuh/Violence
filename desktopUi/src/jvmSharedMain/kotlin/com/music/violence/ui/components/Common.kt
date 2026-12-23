@@ -682,6 +682,9 @@ fun Modifier.hangIntoGutter(outset: Dp): Modifier = layout { measurable, constra
 /** The accent a current song's title takes in lists that mark it with [SearchPlayingBars]. */
 val PlayingAccent = Color(0xFFFB4A62)
 
+/** Frame cadence for background/artwork motion loops on desktop cards. */
+const val MOTION_FRAME_GAP_MS = 25L
+
 @Composable
 fun SearchPlayingBars(modifier: Modifier = Modifier) {
     val heights = listOf(0.38f, 0.78f, 0.52f).mapIndexed { index, minimum ->

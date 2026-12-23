@@ -41,6 +41,8 @@ object TvSettings {
     val tvVideoAuto1080p = MutableStateFlow(true)
     val tvNavLayout = MutableStateFlow("left_rail")
     val tvPlayerStyle = MutableStateFlow(TvPlayerStyle.DEFAULT)
+    val tvPixelfallEnabled = MutableStateFlow(false)
+    val tvPixelfallTrueColors = MutableStateFlow(true)
 
     /** UI density/scale multiplier for the TV layout: 0.8 (Small) → 1.0 (Normal) → 1.2 (Large) → 1.4 (XL). */
     val tvUiScale = MutableStateFlow(1.0f)
@@ -66,6 +68,8 @@ object TvSettings {
         tvPlayerStyle.value = runCatching {
             TvPlayerStyle.valueOf(prefs.getString(KEY_TV_PLAYER_STYLE, null) ?: TvPlayerStyle.DEFAULT.name)
         }.getOrDefault(TvPlayerStyle.DEFAULT)
+        tvPixelfallEnabled.value = prefs.getBoolean(KEY_TV_PIXELFALL, false)
+        tvPixelfallTrueColors.value = prefs.getBoolean(KEY_TV_PIXELFALL_TRUE_COLORS, true)
     }
 
     fun init(context: Context) {
@@ -162,6 +166,16 @@ object TvSettings {
     fun setTvPlayerStyle(style: TvPlayerStyle) {
         tvPlayerStyle.value = style
         save { putString(KEY_TV_PLAYER_STYLE, style.name) }
+    }
+
+    fun setTvPixelfallEnabled(enabled: Boolean) {
+        tvPixelfallEnabled.value = enabled
+        save { putBoolean(KEY_TV_PIXELFALL, enabled) }
+    }
+
+    fun setTvPixelfallTrueColors(enabled: Boolean) {
+        tvPixelfallTrueColors.value = enabled
+        save { putBoolean(KEY_TV_PIXELFALL_TRUE_COLORS, enabled) }
     }
 
     /**
@@ -301,4 +315,6 @@ object TvSettings {
     private const val KEY_TV_VIDEO_AUTO_1080P = "tv_video_auto_1080p"
     private const val KEY_TV_NAV_LAYOUT = "tv_nav_layout"
     private const val KEY_TV_PLAYER_STYLE = "tv_player_style"
+    private const val KEY_TV_PIXELFALL = "tv_pixelfall"
+    private const val KEY_TV_PIXELFALL_TRUE_COLORS = "tv_pixelfall_true_colors"
 }

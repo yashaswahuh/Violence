@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,9 +12,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"os/signal"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -21,6 +26,7 @@ import (
 	"github.com/yashaswahuh/Violence/backend/clock"
 	"github.com/yashaswahuh/Violence/backend/codes"
 	"github.com/yashaswahuh/Violence/backend/config"
+	"github.com/yashaswahuh/Violence/backend/friends"
 	"github.com/yashaswahuh/Violence/backend/hub"
 	"github.com/yashaswahuh/Violence/backend/party"
 	"github.com/yashaswahuh/Violence/backend/presence"
@@ -78,9 +84,13 @@ func main() {
 	// WebSocket endpoint
 	mux.HandleFunc("GET /ws/parties/{code}", handleWebSocket)
 
+	if config.FriendsEnabled {
+		setUpFriends(mux, os.Getenv("DATABASE_URL"), config.FriendsInMemory)
+	}
+
 	handler := corsMiddleware(mux)
 
-	addr := fmt.Sprintf("0.0.0.0:%d", config.Port)
+	addr := net.JoinHostPort(config.ListenHost, strconv.Itoa(config.Port))
 	log.Printf("Violence Listen Together (Go) starting on %s...", addr)
 	server := &http.Server{
 		Addr:              addr,
@@ -93,6 +103,54 @@ func main() {
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatalf("Server stopped: %v", err)
 	}
+}
+
+// setUpFriends offers the friends API when there is somewhere to keep friends. Without a
+// database the server is the Jam server it always was.
+func setUpFriends(mux *http.ServeMux, databaseURL string, inMemory bool) {
+	var storage friends.Store
+	switch {
+	case databaseURL != "":
+		postgres, err := friends.OpenPostgres(databaseURL)
+		if err != nil {
+			log.Printf("Friends are off: %v", err)
+			friends.Unavailable(mux)
+			return
+		}
+		storage = postgres
+	case inMemory:
+		log.Print("Friends are kept in memory only and are lost on restart (JAM_FRIENDS_IN_MEMORY).")
+		storage = friends.Forgetful{}
+	default:
+		friends.Unavailable(mux)
+		return
+	}
+	limits := friends.DefaultLimits
+	limits.MaxAccounts = config.MaxFriendAccounts
+	service := friends.New(storage, limits)
+	allowance := friends.NewAllowance(storage, int64(config.FriendsMonthlyMB)*1_000_000)
+	service.Limit(allowance)
+	registerLimiter := newIPRateLimiter(time.Minute, config.FriendRegisterRatePerMinute, config.RateLimitMaxEntries)
+	service.Routes(mux, func(r *http.Request) bool { return registerLimiter.Allow(clientIP(r)) })
+	go service.LoadWithRetry(context.Background())
+	if config.FriendsMonthlyMB > 0 {
+		go allowance.KeepSaving(context.Background())
+		saveAllowanceOnStop(allowance)
+	}
+}
+
+// saveAllowanceOnStop writes the bandwidth count down when the host stops the server, as a free
+// host does whenever it puts the service to sleep.
+func saveAllowanceOnStop(allowance *friends.Allowance) {
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM, os.Interrupt)
+	go func() {
+		<-stop
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		allowance.Save(ctx)
+		cancel()
+		os.Exit(0)
+	}()
 }
 
 func corsMiddleware(next http.Handler) http.Handler {

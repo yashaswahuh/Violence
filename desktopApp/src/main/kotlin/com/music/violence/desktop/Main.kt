@@ -48,6 +48,9 @@ fun main(args: Array<String> = emptyArray()) {
     DebugLog.sink = DebugLog.Sink { level, tag, message, error ->
         DesktopTrackLog.log("$tag/$level: $message" + (error?.let { " (${it.message})" } ?: ""))
     }
+    com.music.violence.playback.audio.NativeAudioDsp.install {
+        DesktopAnalysisRuntime.loadNative(com.music.violence.playback.audio.NativeAudioDsp.LIBRARY_NAME)
+    }
     LyricsTranslation.cacheDir = DesktopMediaCache.directory.toFile()
     com.music.violence.data.lyrics.OfflineLyricsStorage.baseDirectory = DesktopMediaCache.directory.resolve("lyrics").toFile()
     com.music.violence.data.lyrics.OfflineLyricsStorage.registerDirectory(
@@ -152,12 +155,11 @@ private fun desktopMain() = application {
                 (composeWindow.contentPane as? javax.swing.JComponent)?.isOpaque = false
                 composeWindow.rootPane.isOpaque = false
             }
-            // AWT measures this in device pixels while Compose's window state is in dp. Keeping
-            // the scale in the conversion makes the usable minimum consistent on every display.
-            val transform = composeWindow.graphicsConfiguration.defaultTransform
+            // AWT sizes (Dimension) are already in logical points (matching Compose dp), so the
+            // native graphics transform scale is already applied by AWT/Compose.
             composeWindow.minimumSize = Dimension(
-                (MIN_WINDOW_WIDTH_DP * transform.scaleX).roundToInt(),
-                (MIN_WINDOW_HEIGHT_DP * transform.scaleY).roundToInt(),
+                MIN_WINDOW_WIDTH_DP.roundToInt(),
+                MIN_WINDOW_HEIGHT_DP.roundToInt(),
             )
             // Setting AWT's minimum during the first composition can resize the native peer to
             // that minimum without updating Compose's state. Compose would then keep laying out a
@@ -165,8 +167,8 @@ private fun desktopMain() = application {
             // boundary off-screen until a maximize/restore cycle synchronised the two. Re-assert
             // the requested opening size on the native peer so both layers start in agreement.
             composeWindow.size = Dimension(
-                (openingSize.width.value * transform.scaleX).roundToInt(),
-                (openingSize.height.value * transform.scaleY).roundToInt(),
+                openingSize.width.value.roundToInt(),
+                openingSize.height.value.roundToInt(),
             )
             if (DesktopPlatform.isWindows && DesktopWindowsFrame.install("Violence")) {
                 DesktopWindowBackdrop.apply()
@@ -222,6 +224,11 @@ private fun desktopMain() = application {
                 onClose = { DesktopMiniPlayerManager.exitMiniMode() },
             )
         }
+    }
+
+    val trayVisible by DesktopTrayFlyout.visible.collectAsState()
+    if (trayVisible) {
+        DesktopTrayFlyoutWindow()
     }
 }
 

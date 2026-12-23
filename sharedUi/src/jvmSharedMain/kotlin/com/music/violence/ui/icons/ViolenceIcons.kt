@@ -179,12 +179,49 @@ object ViolenceIcons {
      * just past the em box, and the viewport would clip it flat.
      */
     val TabLibrary: ImageVector by lazy {
-        fontGlyph(
-            "bc_tab_library",
-            "M154 27.24Q156 0.24 185 0.24H322Q352 0.24 353 27.24Z" +
-                "M116 87.24Q121 56.24 150 56.24H356Q385 56.24 390 87.24Z" +
-                "M133 500.24Q66 500.24 66 434.24V187.24Q66 121.24 133 121.24H378Q446 121.24 446 187.24V434.24Q446 500.24 385 500.24Z",
-        )
+        ImageVector.Builder(
+            name = "bc_tab_library",
+            defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 512f, viewportHeight = 512f,
+        ).addPath(
+            pathData = addPathNodes(
+                "M154 27.24Q156 0.24 185 0.24H322Q352 0.24 353 27.24Z" +
+                    "M116 87.24Q121 56.24 150 56.24H356Q385 56.24 390 87.24Z" +
+                    "M133 500.24Q66 500.24 66 434.24V187.24Q66 121.24 133 121.24H378Q446 121.24 446 187.24V434.24Q446 500.24 385 500.24Z" +
+                    // The note on the front card, cut out of it.
+                    "M250 222Q250 202 270 207L332 222Q350 227 350 246V262Q350 280 332 276L288 265V384" +
+                    "C288 418 256 442 220 442C190 442 170 424 170 400C170 372 199 350 233 350Q242 350 250 352Z",
+            ),
+            fill = stroke,
+            pathFillType = PathFillType.EvenOdd,
+        ).build()
+    }
+
+    /** A broadcasting station: a dot with two waves going out to each side. */
+    val TabRadio: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "bc_tab_radio",
+            defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 24f, viewportHeight = 24f,
+        ).apply {
+            path(fill = stroke) {
+                moveTo(9.5f, 12f)
+                arcToRelative(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 5f, 0f)
+                arcToRelative(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, -5f, 0f)
+                close()
+            }
+            path(stroke = stroke, strokeLineWidth = 1.9f, strokeLineCap = StrokeCap.Round) {
+                // The inner pair, then the outer.
+                moveTo(15.8f, 8.2f)
+                arcTo(5.4f, 5.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.8f, 15.8f)
+                moveTo(8.2f, 8.2f)
+                arcTo(5.4f, 5.4f, 0f, isMoreThanHalf = false, isPositiveArc = false, 8.2f, 15.8f)
+                moveTo(18.6f, 5.4f)
+                arcTo(9.4f, 9.4f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.6f, 18.6f)
+                moveTo(5.4f, 5.4f)
+                arcTo(9.4f, 9.4f, 0f, isMoreThanHalf = false, isPositiveArc = false, 5.4f, 18.6f)
+            }
+        }.build()
     }
 
     val TabSearch: ImageVector by lazy {

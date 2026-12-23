@@ -1,6 +1,6 @@
 #define MyAppName "Violence"
 #ifndef MyAppVersion
-#define MyAppVersion "0.9.5"
+#define MyAppVersion "1.0.0"
 #endif
 #define MyAppPublisher "Yashaswa Chhatbar"
 #define MyAppExeName "Violence.exe"
@@ -17,7 +17,12 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#MyAppExeName}
-Compression=lzma2/max
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+VersionInfoVersion=1.0.0.0
+VersionInfoProductName={#MyAppName}
+VersionInfoCompany={#MyAppPublisher}
+Compression=lzma2/ultra64
 SolidCompression=yes
 OutputDir=..\..\dist
 OutputBaseFilename=Violence-Setup
@@ -66,6 +71,11 @@ Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#MyAppName}"; ValueType: s
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#MyAppName}"; ValueData: "Software\{#MyAppName}\Capabilities"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\{#MyAppName}\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#MyAppName}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\{#MyAppName}\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Violence Music Player"; Flags: uninsdeletekey
+; violence:// deep-link protocol handler (handled by MainKt -> DesktopIncomingLinkHub)
+Root: HKCU; Subkey: "Software\Classes\violence"; ValueType: string; ValueName: ""; ValueData: "URL:Violence Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\violence"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\violence\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\violence\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

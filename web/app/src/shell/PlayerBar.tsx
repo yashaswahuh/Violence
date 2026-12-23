@@ -1,3 +1,4 @@
+import { Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import {
   BackwardIcon,
@@ -13,6 +14,7 @@ import {
 } from '@/components/icons/Transport';
 import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { TrackMenu } from '@/components/music/TrackMenu';
+import { useBestPart } from '@/playback/bestPart';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { Lcd } from './Lcd';
@@ -42,6 +44,7 @@ export function PlayerBar() {
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
   const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
+  const { bestPart, jumpToBestPart } = useBestPart();
   const [volumeOpen, setVolumeOpen] = useState(false);
 
   return (
@@ -93,6 +96,16 @@ export function PlayerBar() {
           }}
         >
           <FavoriteButton videoId={videoId} className={fading} />
+          {bestPart && (
+            <button
+              className={`${fading} text-key`}
+              aria-label="Jump to Best Part"
+              title="Jump to Best Part"
+              onClick={jumpToBestPart}
+            >
+              <Sparkles size={16} />
+            </button>
+          )}
           {track && <TrackMenu track={track} className={fading} placement="above-end" />}
           {/* Always here: the panel itself says whether this track has lyrics, and from where. */}
           <button className={fading} aria-label="Lyrics" aria-pressed={sidePanel === 'lyrics'} onClick={() => toggleSidePanel('lyrics')}>

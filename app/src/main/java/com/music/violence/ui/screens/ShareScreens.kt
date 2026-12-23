@@ -1,7 +1,18 @@
 package com.music.violence.ui.screens
 
+import com.music.violence.ui.eglass.TapToReceiveToasts
+import com.music.violence.ui.eglass.TapToShareToasts
+import com.music.violence.ui.eglass.GlassStage
+import com.music.violence.ui.eglass.glassRise
 import com.music.violence.ui.components.GlassBottomSheet
 import com.music.violence.ui.components.GlassSurface
+import com.music.violence.ui.components.SongHoloCard
+import com.music.violence.data.LikeState
+import com.music.violence.data.model.LikeStatus
+import com.music.violence.data.settings.AppSettings
+import com.music.violence.data.stats.ListeningStats
+import com.music.violence.data.stats.SongShareStats
+import androidx.compose.runtime.produceState
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -45,19 +56,18 @@ import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material3.FilledTonalButton
+import com.music.violence.ui.eglass.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
+import com.music.violence.ui.eglass.OutlinedButton
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material3.Button
+import com.music.violence.ui.eglass.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.music.violence.ui.eglass.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -225,32 +235,78 @@ fun ShareSheet(item: ShareItem, onDismiss: () -> Unit, startWithQr: Boolean = fa
         is ShareItem.AddonItem -> "Addon source"
     }
 
+    val holoEnabled by AppSettings.holoShareCardEnabled.collectAsState()
+    val holoFoilStyle by AppSettings.holoCardFoilStyle.collectAsState()
+    val holoGyroTilt by AppSettings.holoCardGyroTilt.collectAsState()
+    val holoShowPlays by AppSettings.holoCardShowPlays.collectAsState()
+    val holoShowRank by AppSettings.holoCardShowRank.collectAsState()
+    val holoShowMeta by AppSettings.holoCardShowMeta.collectAsState()
+    val holoShowLiked by AppSettings.holoCardShowLiked.collectAsState()
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsState()
+    val likeOverrides by LikeState.overrides.collectAsState()
+
+    val songItem = item as? ShareItem.SongItem
+    val songVideoId = songItem?.song?.videoId ?: songItem?.ref?.id.orEmpty()
+    val songStats by produceState(initialValue = SongShareStats.EMPTY, key1 = songVideoId, key2 = holoEnabled) {
+        value = if (songItem != null && holoEnabled && songVideoId.isNotBlank()) {
+            ListeningStats.trackStats(songVideoId)
+        } else {
+            SongShareStats.EMPTY
+        }
+    }
+
     GlassBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (item is ShareItem.ProfileItem) {
-                    ProfileAvatar(item.card.avatarId, item.card.color, item.card.displayName, 64.dp)
-                    Spacer(Modifier.height(10.dp))
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
+            if (songItem != null && holoEnabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SongHoloCard(
+                        title = title,
+                        artist = subtitle,
+                        artworkUrl = songItem.song?.thumbnailUrl,
+                        album = songItem.song?.albumName,
+                        durationText = songItem.song?.durationText,
+                        stats = songStats,
+                        isLiked = likeOverrides[songVideoId] == LikeStatus.LIKE,
+                        foilStyle = holoFoilStyle,
+                        gyroTiltEnabled = holoGyroTilt,
+                        showPlays = holoShowPlays,
+                        showRank = holoShowRank,
+                        showMeta = holoShowMeta,
+                        showLiked = holoShowLiked,
+                        reduceMotion = reduceAnimation,
                     )
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (item is ShareItem.ProfileItem) {
+                        ProfileAvatar(item.card.avatarId, item.card.color, item.card.displayName, 64.dp)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
@@ -363,12 +419,16 @@ fun TapToShareDialog(uri: String, onDismiss: () -> Unit) {
     val activity = remember(context) { context.activity() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var active by remember { mutableStateOf(false) }
+    var triedStart by remember { mutableStateOf(false) }
     val fits = remember(uri) { NfcShareSession.fits(uri) }
 
     DisposableEffect(lifecycle, uri) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> active = activity?.let { NfcShareSession.start(it, uri) } ?: false
+                Lifecycle.Event.ON_RESUME -> {
+                    active = activity?.let { NfcShareSession.start(it, uri) } ?: false
+                    triedStart = true
+                }
                 Lifecycle.Event.ON_PAUSE -> {
                     activity?.let { NfcShareSession.stop(it) }
                     active = false
@@ -398,45 +458,61 @@ fun TapToShareDialog(uri: String, onDismiss: () -> Unit) {
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                Modifier.fillMaxSize().padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Box(Modifier.height(210.dp), contentAlignment = Alignment.Center) {
-                    if (sent) {
-                        SuccessCheckAnimation(play = true, modifier = Modifier.size(150.dp))
-                    } else {
-                        PhoneTapAnimation(
-                            modifier = Modifier.height(210.dp).alpha(if (active) 1f else 0.35f),
-                            playing = active,
+        GlassStage(backdrop = null, modifier = Modifier.fillMaxSize()) {
+            TapToShareToasts(active = active, sent = sent, fits = fits)
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Box(Modifier.fillMaxSize()) {
+                    val blastFailed = !sent && (!fits || (triedStart && !active))
+                    val blastTrigger = when {
+                        sent -> "nfc-send-ok-$delivered"
+                        blastFailed -> "nfc-send-fail-$fits-$active"
+                        else -> null
+                    }
+                    com.music.violence.ui.effects.PixelBlastOverlay(
+                        triggerKey = blastTrigger,
+                        color = if (sent) NFC_BLAST_SUCCESS else NFC_BLAST_FAILURE,
+                        sparkColor = if (sent) NFC_BLAST_SUCCESS_SPARK else NFC_BLAST_FAILURE_SPARK,
+                    )
+                    Column(
+                        Modifier.fillMaxSize().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(Modifier.height(210.dp), contentAlignment = Alignment.Center) {
+                            if (sent) {
+                                SuccessCheckAnimation(play = true, modifier = Modifier.size(150.dp))
+                            } else {
+                                PhoneTapAnimation(
+                                    modifier = Modifier.height(210.dp).alpha(if (active) 1f else 0.35f),
+                                    playing = active,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(if (sent) R.string.tap_to_share_sent else R.string.tap_to_share_title),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center,
                         )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(
+                                when {
+                                    sent -> R.string.tap_to_share_sent_body
+                                    !fits -> R.string.share_nfc_too_long
+                                    active -> R.string.tap_to_share_body
+                                    else -> R.string.tap_to_share_failed
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(32.dp))
+                        Button(onClick = onDismiss) { Text(stringResource(R.string.tap_to_share_done)) }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = stringResource(if (sent) R.string.tap_to_share_sent else R.string.tap_to_share_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = stringResource(
-                        when {
-                            sent -> R.string.tap_to_share_sent_body
-                            !fits -> R.string.share_nfc_too_long
-                            active -> R.string.tap_to_share_body
-                            else -> R.string.tap_to_share_failed
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(32.dp))
-                Button(onClick = onDismiss) { Text(stringResource(R.string.tap_to_share_done)) }
             }
         }
     }
@@ -460,6 +536,10 @@ fun ReceiveScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) 
     var pasted by rememberSaveable { mutableStateOf("") }
     // A moment of "Received" with a check after a tap was accepted.
     var received by remember { mutableStateOf(false) }
+    var receiveSuccessTick by remember { mutableIntStateOf(0) }
+    var receiveFailureTick by remember { mutableIntStateOf(0) }
+    var receiveBlastSuccess by remember { mutableStateOf(true) }
+    var receiveBlastKey by remember { mutableStateOf<String?>(null) }
     val confirmTick = rememberTick()
     LaunchedEffect(received) {
         if (received) {
@@ -478,9 +558,29 @@ fun ReceiveScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) 
                         NfcReceiver.enable(
                             it,
                             onLink = { text ->
-                                if (IncomingLinkHub.offer(text, LinkSource.NFC)) scope.launch(Dispatchers.Main) { received = true }
+                                if (IncomingLinkHub.offer(text, LinkSource.NFC)) {
+                                    scope.launch(Dispatchers.Main) {
+                                        received = true
+                                        receiveSuccessTick++
+                                        receiveBlastSuccess = true
+                                        receiveBlastKey = "nfc-recv-ok-$receiveSuccessTick"
+                                    }
+                                } else {
+                                    scope.launch(Dispatchers.Main) {
+                                        receiveFailureTick++
+                                        receiveBlastSuccess = false
+                                        receiveBlastKey = "nfc-recv-fail-$receiveFailureTick"
+                                    }
+                                }
                             },
-                            onFailed = { reason: NfcReadFailure -> IncomingLinkHub.tapFailed(reason) },
+                            onFailed = { reason: NfcReadFailure ->
+                                IncomingLinkHub.tapFailed(reason)
+                                scope.launch(Dispatchers.Main) {
+                                    receiveFailureTick++
+                                    receiveBlastSuccess = false
+                                    receiveBlastKey = "nfc-recv-fail-$receiveFailureTick"
+                                }
+                            },
                         )
                     }
                 }
@@ -495,7 +595,15 @@ fun ReceiveScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) 
         }
     }
 
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(contentPadding)) {
+    TapToReceiveToasts(state = nfc, received = received)
+
+    Box(modifier.fillMaxSize()) {
+        com.music.violence.ui.effects.PixelBlastOverlay(
+            triggerKey = receiveBlastKey,
+            color = if (receiveBlastSuccess) NFC_BLAST_SUCCESS else NFC_BLAST_FAILURE,
+            sparkColor = if (receiveBlastSuccess) NFC_BLAST_SUCCESS_SPARK else NFC_BLAST_FAILURE_SPARK,
+        )
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(contentPadding)) {
         SettingsPageTitle(stringResource(R.string.receive_title))
         Text(
             text = stringResource(R.string.receive_intro),
@@ -576,10 +684,16 @@ fun ReceiveScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) 
             }
         }
         Spacer(Modifier.height(24.dp))
+        }
     }
 
     if (scanning) QrScannerDialog(onClose = { scanning = false })
 }
+
+private val NFC_BLAST_SUCCESS = Color(0xFF22C55E)
+private val NFC_BLAST_SUCCESS_SPARK = Color(0xFFBBF7D0)
+private val NFC_BLAST_FAILURE = Color(0xFFEF4444)
+private val NFC_BLAST_FAILURE_SPARK = Color(0xFFFECACA)
 
 // --------------------------------------------------------------- QR scanner --
 
@@ -634,38 +748,40 @@ fun QrScannerDialog(onClose: () -> Unit) {
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (granted) CameraPreview(onText = onText)
-            Column(
-                Modifier.fillMaxSize().padding(24.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = stringResource(R.string.scanner_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    modifier = Modifier.padding(top = 24.dp),
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val message = when {
-                        nothingFound -> stringResource(R.string.scanner_nothing_found)
-                        problem != null -> noticeText(problem!!)
-                        denied -> stringResource(R.string.scanner_denied)
-                        granted -> stringResource(R.string.scanner_hint)
-                        else -> stringResource(R.string.scanner_permission_body)
+        GlassStage(backdrop = null, modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if (granted) CameraPreview(onText = onText)
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.scanner_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        modifier = Modifier.padding(top = 24.dp),
+                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val message = when {
+                            nothingFound -> stringResource(R.string.scanner_nothing_found)
+                            problem != null -> noticeText(problem!!)
+                            denied -> stringResource(R.string.scanner_denied)
+                            granted -> stringResource(R.string.scanner_hint)
+                            else -> stringResource(R.string.scanner_permission_body)
+                        }
+                        Text(text = message, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(16.dp))
+                        TextButton(onClick = {
+                            nothingFound = false
+                            pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White)
+                            Spacer(Modifier.size(8.dp))
+                            Text(stringResource(R.string.scanner_choose_picture), color = Color.White)
+                        }
+                        TextButton(onClick = onClose) { Text(stringResource(R.string.scanner_close), color = Color.White) }
                     }
-                    Text(text = message, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
-                    Spacer(Modifier.height(16.dp))
-                    TextButton(onClick = {
-                        nothingFound = false
-                        pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) {
-                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.size(8.dp))
-                        Text(stringResource(R.string.scanner_choose_picture), color = Color.White)
-                    }
-                    TextButton(onClick = onClose) { Text(stringResource(R.string.scanner_close), color = Color.White) }
                 }
             }
         }
@@ -773,7 +889,7 @@ fun IncomingSongDialog(
         GlassSurface(
             shape = RoundedCornerShape(28.dp),
             plainColor = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp),
+            modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).glassRise(),
         ) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -916,7 +1032,7 @@ fun IncomingPlaylistDialog(
         GlassSurface(
             shape = RoundedCornerShape(28.dp),
             plainColor = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp),
+            modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).glassRise(),
         ) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(

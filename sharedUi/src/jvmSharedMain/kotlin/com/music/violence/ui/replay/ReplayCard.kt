@@ -162,8 +162,9 @@ fun ReplayCreditCard(
 
             Spacer(Modifier.weight(1f))
 
+            val displayValue = com.music.violence.ui.effects.rememberNumberTickerText(value)
             Text(
-                text = value,
+                text = displayValue,
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontSize = 27.sp,
                     lineHeight = 30.sp,

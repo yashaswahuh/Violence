@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.sp
 import com.music.violence.data.model.Song
 import com.music.violence.data.model.artworkAt
 import com.music.violence.ui.icons.ViolenceIcons
+import com.music.violence.ui.violencestyle.desktopLightweightGlass
+import com.music.violence.ui.violencestyle.pageGlass
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -158,11 +160,11 @@ internal fun DesktopReplayPage(
 
 @Composable
 private fun PeriodPicker(selected: DesktopReplayPeriod, onSelect: (DesktopReplayPeriod) -> Unit) {
+    val pillShape = RoundedCornerShape(percent = 50)
     Row(
         Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.10f))
-            .padding(3.dp),
+            .pageGlass(shape = pillShape)
+            .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         DesktopReplayPeriod.entries.forEach { period ->
@@ -176,12 +178,22 @@ private fun PeriodPicker(selected: DesktopReplayPeriod, onSelect: (DesktopReplay
                 period.chip,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.W700,
-                color = if (active) Color.Black else Color.White.copy(alpha = 0.75f),
+                color = if (active) Color.Black else Color.White.copy(alpha = 0.80f),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(background)
+                    .then(
+                        if (active) {
+                            Modifier.desktopLightweightGlass(
+                                shape = pillShape,
+                                fillColor = background,
+                                highlightAlpha = 0.8f,
+                                borderAlpha = 0.35f,
+                            )
+                        } else {
+                            Modifier.clip(pillShape)
+                        },
+                    )
                     .clickable { onSelect(period) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 15.dp, vertical = 8.dp),
             )
         }
     }

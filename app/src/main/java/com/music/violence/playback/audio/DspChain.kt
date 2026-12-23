@@ -38,6 +38,7 @@ class DspChain(
     val equalizer: EqualizerProcessor = EqualizerProcessor(),
     val transition: TransitionFilterProcessor = TransitionFilterProcessor(),
     val loudness: LoudnessProcessor = LoudnessProcessor(),
+    val vocalDuck: VocalDuckProcessor = VocalDuckProcessor(),
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
@@ -46,6 +47,7 @@ class DspChain(
     override fun configure(sampleRate: Int, channelCount: Int) {
         this.currentSampleRate = sampleRate
         spatial.configure(sampleRate, channelCount)
+        vocalDuck.configure(sampleRate, channelCount)
         crossfeed.configure(sampleRate, channelCount)
         autoEq.configure(sampleRate, channelCount)
         equalizer.configure(sampleRate, channelCount)
@@ -83,34 +85,44 @@ class DspChain(
         }
 
         spatial.process(block)
+        vocalDuck.process(block)
         crossfeed.process(block)
         autoEq.process(block)
         equalizer.process(block)
         transition.process(block)
         // The equaliser leaves its overs in place for the stages after it to
         // see; the loudness stage's limiter is what catches whatever survives.
-        loudness.holdLimiter = equalizer.isShaping || autoEq.isShaping() || crossfeed.isShaping()
+        loudness.holdLimiter = vocalDuck.isActive || equalizer.isShaping || autoEq.isShaping() || crossfeed.isShaping()
         loudness.process(block)
+        com.music.violence.ui.violencestyle.PixelfallAudioPulse.onAudioBlock(
+            samples = block.samples,
+            sampleCount = block.sampleCount,
+            sampleRate = currentSampleRate,
+        )
     }
 
     @Suppress("DEPRECATION")
     override fun flush() {
         spatial.flush()
+        vocalDuck.flush()
         crossfeed.flush()
         autoEq.flush()
         equalizer.flush()
         transition.flush()
         loudness.flush()
+        com.music.violence.ui.violencestyle.PixelfallAudioPulse.reset()
     }
 
     override fun reset() {
         processCounter = 0L
         spatial.reset()
+        vocalDuck.reset()
         crossfeed.reset()
         autoEq.reset()
         equalizer.reset()
         transition.reset()
         loudness.reset()
+        com.music.violence.ui.violencestyle.PixelfallAudioPulse.reset()
     }
 
     companion object {

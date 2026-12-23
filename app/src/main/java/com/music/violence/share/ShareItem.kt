@@ -25,7 +25,7 @@ sealed interface ShareItem {
     /** What to put in a QR code, copy, or hand to another app. */
     val link: String get() = webUrl ?: uri
 
-    data class SongItem(val ref: SongRef) : ShareItem {
+    data class SongItem(val ref: SongRef, val song: Song? = null) : ShareItem {
         override val uri: String = SongLinks.toUri(ref)
         override val webUrl: String = SongLinks.toWebUrl(ref)
     }
@@ -70,7 +70,7 @@ sealed interface ShareItem {
             val ref = SongLinks.youtube(song.videoId, song.title, song.artist)
                 ?: SongLinks.search(song.title, song.artist)
                 ?: return null
-            return SongItem(ref.copy(from = from))
+            return SongItem(ref.copy(from = from), song = song)
         }
     }
 }

@@ -21,6 +21,8 @@ import {
   type QueueSource,
 } from '@/playback/queue/timeline';
 import { trackLog } from '@/playback/trackLog';
+import { useSingMode } from '@/playback/singMode';
+import { useViolenceStyle } from '@/state/violenceStyle';
 import type { LoadedTrack, StreamStats, YouTubeEngine } from '@/playback/youtube/engine';
 import type { DirectAudioEngine } from '@/playback/addons/DirectAudioEngine';
 import type { AutomixGraph, AutoDJSnapshot } from '@/playback/automix';
@@ -295,6 +297,8 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
       (snap) => usePlayer.setState({ automixState: snap }),
     );
     graph = built;
+    const sing = useSingMode.getState();
+    built.vocalDuck.apply(sing.enabled, sing.vocalLevel);
     applyVolumes();
     if (import.meta.env.DEV) Object.assign(window, { __bcAutomix: built, __bcAnalyzer: analyzer });
     return built;
@@ -358,8 +362,37 @@ function automixHandoff() {
   intent();
 }
 
+/** Ensures the Web Audio graph exists when Automix, Sing Mode, or Pixelfall audio pulse needs it. */
+function syncAudioGraph() {
+  const needsGraph =
+    usePlayer.getState().automix ||
+    useSingMode.getState().enabled ||
+    useViolenceStyle.getState().style.pixelfall;
+  if (!needsGraph || !decks) return;
+  void ensureAutomix().then((g) => {
+    if (!g) return;
+    if (usePlayer.getState().status === 'playing') void g.ctx.resume();
+  });
+}
+
+useSingMode.subscribe((sing) => {
+  if (graph) {
+    graph.vocalDuck.apply(sing.enabled, sing.vocalLevel);
+    if (sing.enabled) void graph.ctx.resume();
+  } else if (sing.enabled && decks) {
+    syncAudioGraph();
+  }
+});
+
+useViolenceStyle.subscribe((s) => {
+  if (s.style.pixelfall && !graph && decks) {
+    syncAudioGraph();
+  }
+});
+
 /** Starts or stops the mix loop to match the setting; the first start builds the graph. */
 function syncAutomix() {
+  syncAudioGraph();
   if (!usePlayer.getState().automix) {
     graph?.dj.stop();
     return;

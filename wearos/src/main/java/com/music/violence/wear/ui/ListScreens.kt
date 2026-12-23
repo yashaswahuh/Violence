@@ -44,6 +44,7 @@ import com.music.violence.wear.data.PhoneLink
 import com.music.violence.wear.data.PhoneOutput
 import com.music.violence.wear.data.Queue
 import com.music.violence.wear.data.QueueRow
+import com.music.violence.wear.data.WearSettings
 
 /*
  * The list screens are Material 3 Expressive's TransformingLazyColumn: rows
@@ -137,10 +138,17 @@ private fun TransformingLazyColumnItemScope.QueueButton(
 
 /** Up Next, output, shuffle, repeat and love, with the state each is in on the phone. */
 @Composable
-fun MoreScreen(np: NowPlaying?, link: PhoneLink, onOpenQueue: () -> Unit, onOpenOutput: () -> Unit) {
+fun MoreScreen(
+    np: NowPlaying?,
+    link: PhoneLink,
+    onOpenQueue: () -> Unit,
+    onOpenOutput: () -> Unit,
+    onOpenExperimental: () -> Unit = {},
+) {
     val state = rememberTransformingLazyColumnState()
     val spec = rememberTransformationSpec()
     val onWatch by link.watchSpeaker.collectAsStateWithLifecycle()
+    val pixelfallOn by WearSettings.pixelfallEnabled.collectAsStateWithLifecycle()
     ScreenScaffold(scrollState = state) { padding ->
         TransformingLazyColumn(
             state = state,
@@ -166,6 +174,16 @@ fun MoreScreen(np: NowPlaying?, link: PhoneLink, onOpenQueue: () -> Unit, onOpen
                     on = false,
                     spec = spec,
                     onClick = onOpenOutput,
+                )
+            }
+            item(key = "experimental") {
+                ToggleRow(
+                    icon = R.drawable.ic_more,
+                    label = stringResource(R.string.experimental),
+                    value = stringResource(if (pixelfallOn) R.string.pixelfall else R.string.off),
+                    on = false,
+                    spec = spec,
+                    onClick = onOpenExperimental,
                 )
             }
             if (np == null) {
@@ -263,6 +281,45 @@ private fun Hint(text: String) {
             .fillMaxWidth()
             .padding(vertical = 12.dp),
     )
+}
+
+@Composable
+fun ExperimentalScreen() {
+    val state = rememberTransformingLazyColumnState()
+    val spec = rememberTransformationSpec()
+    val pixelfall by WearSettings.pixelfallEnabled.collectAsStateWithLifecycle()
+    val trueColors by WearSettings.pixelfallTrueColors.collectAsStateWithLifecycle()
+    ScreenScaffold(scrollState = state) { padding ->
+        TransformingLazyColumn(
+            state = state,
+            contentPadding = padding,
+            modifier = Modifier.background(Color.Black),
+        ) {
+            item(key = "header") { Header(stringResource(R.string.experimental), spec) }
+            item(key = "pixelfall") {
+                ToggleRow(
+                    icon = R.drawable.ic_logo,
+                    label = stringResource(R.string.pixelfall),
+                    value = stringResource(if (pixelfall) R.string.on else R.string.off),
+                    on = pixelfall,
+                    spec = spec,
+                    onClick = { WearSettings.setPixelfallEnabled(!pixelfall) },
+                )
+            }
+            if (pixelfall) {
+                item(key = "true_colors") {
+                    ToggleRow(
+                        icon = R.drawable.ic_logo,
+                        label = stringResource(R.string.pixelfall_true_colors),
+                        value = stringResource(if (trueColors) R.string.on else R.string.off),
+                        on = trueColors,
+                        spec = spec,
+                        onClick = { WearSettings.setPixelfallTrueColors(!trueColors) },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**

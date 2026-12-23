@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.music.violence.data.stats.ArtistFacts
 import com.music.violence.data.stats.ListeningStats
+import com.music.violence.data.stats.MonthLeader
 import com.music.violence.data.stats.ReplayPeriod
 import com.music.violence.data.stats.ReplaySummary
 import com.music.violence.R
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -47,6 +49,12 @@ class ReplayState(
      * chips were switched to This month.
      */
     val memberSince: String?,
+    /** A date inside the month or year chosen. */
+    val anchor: LocalDate = LocalDate.now(),
+    /** Every month with listening recorded, oldest first. */
+    val months: List<YearMonth> = emptyList(),
+    /** Each month's leaders, while a year is open. */
+    val monthLeaders: List<MonthLeader> = emptyList(),
 )
 
 /**
@@ -58,11 +66,15 @@ class ReplayState(
  *   since is on it.
  */
 @Composable
-fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Unit> {
+fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod, LocalDate?) -> Unit> {
     var period by rememberSaveable { mutableStateOf(ReplayPeriod.THIS_YEAR) }
+    // The epoch day of a past month or year; null follows today.
+    var anchorDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var summary by remember { mutableStateOf<ReplaySummary?>(null) }
     var loading by remember { mutableStateOf(true) }
     var memberSince by remember { mutableStateOf<String?>(null) }
+    var months by remember { mutableStateOf<List<YearMonth>>(emptyList()) }
+    var monthLeaders by remember { mutableStateOf<List<MonthLeader>>(emptyList()) }
 
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
@@ -73,13 +85,24 @@ fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Un
             }
         }
     }
-    LaunchedEffect(period, active) {
+    LaunchedEffect(period, anchorDay, active) {
         if (!active) return@LaunchedEffect
         // Only the first read shows a spinner. Switching period must not blank
         // the charts for the beat it takes to merge the files — that reads as
         // the page breaking rather than as it answering a different question.
         loading = summary == null
-        summary = ListeningStats.summary(period)
+        suspend fun read() {
+            val next = ListeningStats.summary(period, anchorDay?.let(LocalDate::ofEpochDay))
+            // After the summary, which has put the open month on disk.
+            months = withContext(Dispatchers.IO) { ListeningStats.months() }
+            monthLeaders = if (period == ReplayPeriod.THIS_YEAR) {
+                ListeningStats.monthLeaders(next.anchor.year)
+            } else {
+                emptyList()
+            }
+            summary = next
+        }
+        read()
         loading = false
 
         // Artist pictures and pages arrive after the page has been built — see
@@ -93,11 +116,15 @@ fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Un
         // gets as far as a rebuild.
         ArtistFacts.revision.drop(1).collectLatest {
             delay(SETTLE_MILLIS)
-            summary = ListeningStats.summary(period)
+            read()
         }
     }
-    return ReplayState(period, summary, loading, memberSince) to
-        { next: ReplayPeriod -> period = next }
+    val anchor = anchorDay?.let(LocalDate::ofEpochDay) ?: LocalDate.now()
+    return ReplayState(period, summary, loading, memberSince, anchor, months, monthLeaders) to
+        { next: ReplayPeriod, on: LocalDate? ->
+            period = next
+            anchorDay = on?.toEpochDay()
+        }
 }
 
 /** How long a burst of artist lookups is allowed to settle before a rebuild. */
@@ -182,27 +209,12 @@ fun ReplaySummary.storyHeadline(context: Context, page: ReplayStoryPage): List<H
     )
 }
 
-fun ReplayPeriod.localizedChip(context: Context): String = when (this) {
-    ReplayPeriod.THIS_WEEK -> context.getString(R.string.replay_this_week)
-    ReplayPeriod.THIS_MONTH -> context.getString(R.string.this_month)
-    ReplayPeriod.THIS_YEAR -> context.getString(R.string.this_year)
-    ReplayPeriod.ALL_TIME -> context.getString(R.string.all_time)
-}
-
-/** The period picker's short name for each stretch — see `PeriodPicker`. */
-fun ReplayPeriod.localizedTab(context: Context): String = when (this) {
-    ReplayPeriod.THIS_WEEK -> context.getString(R.string.replay_period_weekly)
-    ReplayPeriod.THIS_MONTH -> context.getString(R.string.replay_period_monthly)
-    ReplayPeriod.THIS_YEAR -> context.getString(R.string.replay_period_yearly)
-    ReplayPeriod.ALL_TIME -> context.getString(R.string.replay_period_lifetime)
-}
-
 fun ReplaySummary.localizedLabel(context: Context): String = when (period) {
     ReplayPeriod.THIS_WEEK -> "This week"
     ReplayPeriod.THIS_MONTH -> DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
-        .format(LocalDate.now())
+        .format(anchor)
         .replaceFirstChar { it.titlecase(Locale.getDefault()) }
-    ReplayPeriod.THIS_YEAR -> LocalDate.now().year.toString()
+    ReplayPeriod.THIS_YEAR -> anchor.year.toString()
     ReplayPeriod.ALL_TIME -> context.getString(R.string.all_time)
 }
 
@@ -393,6 +405,9 @@ data class ReplayHeroCard(
     val detail: String?,
     val artworkUrl: String?,
     val page: ReplayStoryPage,
+    /** On the minutes card, the two halves of [detail] apart, for a layout that places them apart. */
+    val plays: String? = null,
+    val period: String? = null,
 )
 
 /**
@@ -413,6 +428,8 @@ fun ReplaySummary.cards(context: Context): List<ReplayHeroCard> = buildList {
                 localizedLabel(context),
             artworkUrl = songs.firstOrNull()?.song?.thumbnailUrl,
             page = ReplayStoryPage.MINUTES,
+            plays = context.replayCount(totalPlays, R.plurals.replay_play_count),
+            period = localizedLabel(context),
         ),
     )
     songs.firstOrNull()?.let {

@@ -9,6 +9,8 @@
  */
 package com.music.violence.playback.audio.bitperfect
 
+import com.music.violence.playback.audio.NativeAudioDsp
+import java.io.Closeable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -34,26 +36,63 @@ import kotlin.random.Random
 internal class DacFormatConverter(
     private val encoding: Int,
     private val channels: Int,
-    inputRate: Int,
-    outputRate: Int,
+    private val inputRate: Int,
+    private val outputRate: Int,
     validBits: Int,
     private val containerBits: Int,
-) {
+) : Closeable {
     private val inFrameBytes = BitPerfectPcm.bytesPerSample(encoding) * channels
     private val outFrameBytes = containerBits / 8 * channels
-    private val resampler = if (inputRate != outputRate) Resampler(inputRate, outputRate, channels) else null
-    private val frame = DoubleArray(channels)
+    @Volatile
+    private var nativeHandle: Long = if (NativeAudioDsp.available) {
+        val nativeEnc = BitPerfectPcm.nativeEncoding(encoding)
+        if (nativeEnc >= 0) {
+            NativeAudioDsp.dacCreate(nativeEnc, channels, inputRate, outputRate, validBits, containerBits)
+        } else {
+            0L
+        }
+    } else {
+        0L
+    }
+    private var fallbackResampler: Resampler? = null
+    private val frame by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(channels) }
 
     /** A fixed seed: dither needs no secrecy, and a repeated track then renders identically. */
     private val random = Random(0)
     private val scale = (1L shl (validBits - 1)).toDouble()
     private val leftShift = 32 - validBits
 
+    private fun ensureFallbackResampler(): Resampler? {
+        if (inputRate == outputRate) return null
+        return fallbackResampler ?: Resampler(inputRate, outputRate, channels).also { fallbackResampler = it }
+    }
+
     /** Converts until [input] has no whole frame left or [output] has no room for one. */
     fun process(input: ByteBuffer, output: ByteBuffer) {
+        val h = nativeHandle
+        if (h != 0L && input.isDirect && output.isDirect) {
+            val inPos = input.position()
+            val outPos = output.position()
+            val packed = NativeAudioDsp.dacProcessDirect(
+                h,
+                input,
+                inPos,
+                input.remaining(),
+                output,
+                outPos,
+                output.remaining(),
+            )
+            if (packed >= 0L) {
+                val consumed = (packed ushr 32).toInt()
+                val written = (packed and 0xFFFF_FFFFL).toInt()
+                input.position(inPos + consumed)
+                output.position(outPos + written)
+                return
+            }
+        }
         input.order(BitPerfectPcm.byteOrder(encoding))
         output.order(ByteOrder.LITTLE_ENDIAN)
-        val resampler = resampler
+        val resampler = ensureFallbackResampler()
         if (resampler == null) {
             while (input.remaining() >= inFrameBytes && output.remaining() >= outFrameBytes) {
                 readFrame(input)
@@ -78,7 +117,17 @@ internal class DacFormatConverter(
      * otherwise would cut off the end of the track. Returns true once none are left.
      */
     fun drain(output: ByteBuffer): Boolean {
-        val resampler = resampler ?: return true
+        val h = nativeHandle
+        if (h != 0L && output.isDirect) {
+            val outPos = output.position()
+            val packed = NativeAudioDsp.dacDrainDirect(h, output, outPos, output.remaining())
+            if (packed >= 0L) {
+                val written = (packed and 0xFFFF_FFFFL).toInt()
+                output.position(outPos + written)
+                return ((packed ushr 62) and 1L) != 0L
+            }
+        }
+        val resampler = ensureFallbackResampler() ?: return true
         output.order(ByteOrder.LITTLE_ENDIAN)
         while (!resampler.drained) {
             while (!resampler.ready) resampler.pushSilence()
@@ -90,7 +139,24 @@ internal class DacFormatConverter(
     }
 
     fun reset() {
-        resampler?.reset()
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.dacReset(h)
+        }
+        fallbackResampler?.reset()
+    }
+
+    override fun close() {
+        val h = nativeHandle
+        if (h != 0L) {
+            nativeHandle = 0L
+            NativeAudioDsp.dacDestroy(h)
+        }
+    }
+
+    @Suppress("deprecation")
+    protected fun finalize() {
+        close()
     }
 
     private fun readFrame(input: ByteBuffer) {

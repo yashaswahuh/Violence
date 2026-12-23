@@ -116,6 +116,7 @@ object BackgroundGeometry {
         dy: Float = 0f,
     ): Int {
         val list = specs(style)
+        val strength = intensity.peakAlpha
         val amp = amplitude(motion) * width * driftBoost(intensity)
         val depth = pulseDepth(motion)
         val pScale = periodScale(motion)
@@ -138,7 +139,7 @@ object BackgroundGeometry {
             out[o + 2] = s.radius * width * rScale * br
             // 1 at the brightest, 1 - depth at the dimmest: never above the alpha the contrast guard allowed.
             val pulse = if (depth == 0f) 1f else 1f - depth * (0.5f - 0.5f * sin(TWO_PI * (tSeconds / (s.periodY * pScale * 0.8)) + s.phaseX).toFloat())
-            out[o + 3] = s.peak * intensity.peakAlpha * (scales?.get(i) ?: 1f) * pulse
+            out[o + 3] = s.peak * strength * (scales?.get(i) ?: 1f) * pulse
         }
         return list.size
     }

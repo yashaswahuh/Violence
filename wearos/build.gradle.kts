@@ -42,6 +42,7 @@ android {
         // The phone's version — see the root build.gradle.kts.
         versionCode = rootProject.extra["violenceVersionCode"] as Int
         versionName = rootProject.extra["violenceVersionName"] as String
+        resourceConfigurations += listOf("en")
     }
 
     sourceSets {
@@ -117,6 +118,9 @@ android {
         resValues = true
     }
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += setOf(
                 "META-INF/*.version",

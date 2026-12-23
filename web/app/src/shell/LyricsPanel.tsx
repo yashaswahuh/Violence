@@ -1,6 +1,6 @@
 // Registers <am-lyrics>.
 import '@uimaxbai/am-lyrics/am-lyrics.js';
-import { Check, ChevronDown, Loader2, Minus, Settings2 } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Mic, Minus, Settings2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useCanvas } from '@/data/spotify/canvas';
 import { getBridge } from '@/extension/bridge';
@@ -11,6 +11,7 @@ import type { SourceState } from '@/lyrics/repository';
 import { enabledSources } from '@/lyrics/settings';
 import { sourceById, type LyricsSourceId } from '@/lyrics/sources';
 import { useLyrics, useLyricsUi } from '@/lyrics/useLyrics';
+import { useSingMode } from '@/playback/singMode';
 import { getAudio, getPlayhead, usePlayer } from '@/state/player';
 import { LyricsSettings } from './LyricsSettings';
 
@@ -242,35 +243,71 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
   const states = useLyricsUi((s) => s.states[videoId]) ?? NO_STATES;
   const picked = useLyricsUi((s) => s.picked[videoId]);
   const pick = useLyricsUi((s) => s.pick);
+  const singEnabled = useSingMode((s) => s.enabled);
+  const vocalLevel = useSingMode((s) => s.vocalLevel);
+  const toggleSing = useSingMode((s) => s.toggle);
+  const setVocalLevel = useSingMode((s) => s.setVocalLevel);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [settings, setSettings] = useState(false);
   const close = useCallback(() => setAnchor(null), []);
   const label = current ? sourceById(current)?.label : 'Lyrics';
 
   return (
-    // In full screen the picker sits quietly above the lines, shown on hover.
+    // In full screen the picker sits quietly above the lines, shown on hover (or while Sing Mode is active).
     <div
       className={
         full
-          ? 'flex items-center justify-between pb-1 opacity-0 transition-opacity duration-200 group-hover/panel:opacity-100 focus-within:opacity-100'
-          : 'flex items-center justify-between px-4 pt-4 pb-1'
+          ? `flex flex-col gap-1.5 pb-1 transition-opacity duration-200 ${
+              singEnabled ? 'opacity-100' : 'opacity-0 group-hover/panel:opacity-100 focus-within:opacity-100'
+            }`
+          : 'flex flex-col gap-1.5 px-4 pt-4 pb-1'
       }
     >
-      <button
-        className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 type-callout-emphasized text-secondary hover:bg-quinary"
-        aria-haspopup="menu"
-        onClick={(e) => setAnchor(e.currentTarget)}
-      >
-        <span>{label}</span>
-        <ChevronDown size={14} />
-      </button>
-      <button
-        className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary"
-        aria-label="Lyric settings"
-        onClick={() => setSettings(true)}
-      >
-        <Settings2 size={16} />
-      </button>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          className="inline-flex items-center gap-1 rounded-[8px] px-2 py-1 type-callout-emphasized text-secondary hover:bg-quinary"
+          aria-haspopup="menu"
+          onClick={(e) => setAnchor(e.currentTarget)}
+        >
+          <span>{label}</span>
+          <ChevronDown size={14} />
+        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-pill px-2.5 py-1 type-callout-emphasized text-secondary transition-colors hover:bg-quinary hover:text-primary aria-pressed:bg-key-bg aria-pressed:text-white"
+            aria-pressed={singEnabled}
+            onClick={toggleSing}
+            title="Opt-in Sing Mode: attenuate lead vocals while keeping accompaniment"
+          >
+            <Mic size={13} />
+            <span>Sing</span>
+          </button>
+          <button
+            className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary"
+            aria-label="Lyric settings"
+            onClick={() => setSettings(true)}
+          >
+            <Settings2 size={16} />
+          </button>
+        </div>
+      </div>
+      {singEnabled && (
+        <label className="flex items-center gap-2.5 rounded-[10px] bg-quinary px-3 py-1.5 type-callout text-secondary">
+          <span className="flex-none font-medium text-primary">Vocals</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={vocalLevel}
+            onChange={(e) => setVocalLevel(Number(e.currentTarget.value))}
+            aria-label="Vocal level"
+            className="h-1.5 min-w-0 flex-1 cursor-pointer accent-key"
+          />
+          <span className="w-8 flex-none text-right tabular-nums">{Math.round(vocalLevel * 100)}%</span>
+        </label>
+      )}
       {anchor && (
         <Menu anchor={anchor} placement="below-end" onClose={close} label="Lyrics provider">
           <MenuItem checked={!picked} onSelect={() => (close(), pick(videoId, null))}>

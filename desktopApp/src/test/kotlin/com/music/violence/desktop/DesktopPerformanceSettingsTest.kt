@@ -9,9 +9,15 @@ import kotlin.test.assertTrue
 
 class DesktopPerformanceSettingsTest {
 
+    private var savedSaveLyrics = true
+    private var savedPauseHidden = true
+    private var savedConstrainCache = false
+
     @Before
     fun setUp() {
-        // Reset toggles to defaults
+        savedSaveLyrics = DesktopAppearanceSettings.saveSyncedLyricsWithDownloads.value
+        savedPauseHidden = DesktopAppearanceSettings.pauseBackgroundVisualsWhenHidden.value
+        savedConstrainCache = DesktopAppearanceSettings.constrainImageCacheMemory.value
         DesktopAppearanceSettings.setSaveSyncedLyricsWithDownloads(true)
         DesktopAppearanceSettings.setPauseBackgroundVisualsWhenHidden(false)
         DesktopAppearanceSettings.setConstrainImageCacheMemory(false)
@@ -20,9 +26,9 @@ class DesktopPerformanceSettingsTest {
 
     @After
     fun tearDown() {
-        DesktopAppearanceSettings.setSaveSyncedLyricsWithDownloads(true)
-        DesktopAppearanceSettings.setPauseBackgroundVisualsWhenHidden(false)
-        DesktopAppearanceSettings.setConstrainImageCacheMemory(false)
+        DesktopAppearanceSettings.setSaveSyncedLyricsWithDownloads(savedSaveLyrics)
+        DesktopAppearanceSettings.setPauseBackgroundVisualsWhenHidden(savedPauseHidden)
+        DesktopAppearanceSettings.setConstrainImageCacheMemory(savedConstrainCache)
         DesktopWindowVisibility.setOccludedOrMinimized(false)
     }
 
@@ -52,7 +58,7 @@ class DesktopPerformanceSettingsTest {
         // Enable memory constraint
         DesktopAppearanceSettings.setConstrainImageCacheMemory(true)
         assertTrue(DesktopAppearanceSettings.constrainImageCacheMemory.value)
-        assertEquals(16L * 1024 * 1024, DesktopArtworkCache.budgetBytes)
+        assertEquals(10L * 1024 * 1024, DesktopArtworkCache.budgetBytes)
 
         // Disable memory constraint
         DesktopAppearanceSettings.setConstrainImageCacheMemory(false)

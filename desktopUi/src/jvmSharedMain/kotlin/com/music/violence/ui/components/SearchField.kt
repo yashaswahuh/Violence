@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.music.violence.ui.violencestyle.LocalPageGlass
+import com.music.violence.ui.violencestyle.pageGlass
 
 /**
  * The pill-shaped search field used at the top of the search page — a
@@ -62,16 +64,23 @@ fun SearchField(
         onSubmit()
         focusManager.clearFocus()
     }
+    val useGlass = LocalPageGlass.current != null
+    val fieldShape = RoundedCornerShape(if (useGlass) 50 else 11)
+    val surfaceMod = if (useGlass) {
+        Modifier.pageGlass(shape = fieldShape)
+    } else {
+        Modifier.background(MaterialTheme.colorScheme.surfaceVariant, fieldShape)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             // Fixed height prevents the row from growing when text is entered
             .height(46.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+            .then(surfaceMod)
             // Asymmetric: the magnifier is a button now and wants a real touch
             // target, so it's given the room by pulling the field's own start
             // padding in rather than by pushing the glyph and the text along.
-            .padding(start = 8.dp, end = 12.dp),
+            .padding(start = 10.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The search button. It reads as one — a magnifier at the head of a

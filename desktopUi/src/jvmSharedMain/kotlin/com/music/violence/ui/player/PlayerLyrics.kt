@@ -1,6 +1,7 @@
 package com.music.violence.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -24,6 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -53,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -352,16 +355,6 @@ private val GAP_ROW_SPACING = 16.dp
 private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.42f, 0.28f, 0.2f, 0.16f)
 
 /**
- * How the lines already sung fall away above the playing one.
- *
- * Unlike the read-ahead falloff above, this one runs straight to nothing: a line
- * is fully gone the moment it is no longer the one being sung, rather than
- * lingering as a half-lit ghost. The lines ahead keep their gentler ramp, so
- * what is coming stays legible.
- */
-private val LINE_SUNG_ALPHA = floatArrayOf(1f, 0f)
-
-/**
  * How far a line defocuses per row of distance from the one being sung, and the
  * ceiling on it — carried over from the accompanist lyrics animation, which
  * measures blur in *pixels* (`blurDelta = 3`) rather than dp. That distinction
@@ -568,33 +561,97 @@ internal fun LyricsStatusWithChange(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = status,
-            style = MaterialTheme.typography.titleMedium,
-            color = LocalPlayerTint.current.copy(alpha = 0.55f),
-            textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .then(
-                    if (onStatusClick != null) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            haptics.play(Haptic.Select)
-                            onStatusClick()
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
-        )
+    val singEnabled by com.music.violence.playback.SingModeState.enabled.collectAsStateWithLifecycle()
+    val vocalLevel by com.music.violence.playback.SingModeState.vocalLevel.collectAsStateWithLifecycle()
+
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = status,
+                style = MaterialTheme.typography.titleMedium,
+                color = LocalPlayerTint.current.copy(alpha = 0.55f),
+                textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (onStatusClick != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.play(Haptic.Select)
+                                onStatusClick()
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+            // Strictly opt-in: never auto-enabled when opening lyrics.
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (singEnabled) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f),
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = if (singEnabled) 0.55f else 0.16f),
+                        shape = CircleShape,
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        haptics.play(Haptic.Select)
+                        com.music.violence.playback.SingModeState.toggle()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = null,
+                    tint = LocalPlayerTint.current.copy(alpha = if (singEnabled) 0.96f else 0.70f),
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = stringResource(Res.string.sing_mode_toggle),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LocalPlayerTint.current.copy(alpha = if (singEnabled) 0.96f else 0.70f),
+                    maxLines = 1,
+                )
+            }
+        }
+        AnimatedVisibility(visible = singEnabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.sing_mode_vocals),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalPlayerTint.current.copy(alpha = 0.62f),
+                )
+                ThinSlider(
+                    value = vocalLevel,
+                    onValueChange = com.music.violence.playback.SingModeState::setVocalLevel,
+                    idleHeight = 5.dp,
+                    activeHeight = 9.dp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 
@@ -2145,8 +2202,6 @@ internal fun LyricsPanel(
                 // Reading by hand is not following along: the stack flattens
                 // to one brightness so no row is being pointed at.
                 browsing -> BROWSING_ALPHA
-                // A line already sung rises and lets go; one still ahead stays legible.
-                sung -> falloffAlpha(LINE_SUNG_ALPHA, distance)
                 else -> falloffAlpha(LINE_FALLOFF_ALPHA, distance)
             }
             val lineAlpha by animateFloatAsState(

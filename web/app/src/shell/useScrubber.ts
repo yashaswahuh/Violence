@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useBestPart } from '@/playback/bestPart';
 import { getAudio, getMixBeat, getPlayhead, usePlayer } from '@/state/player';
 
 export function clock(seconds: number): string {
@@ -79,6 +80,7 @@ export function useScrubber() {
   const deck = usePlayer((s) => s.deck);
   const mixing = usePlayer((s) => s.mixing);
   const seek = usePlayer((s) => s.seek);
+  const bestPart = useBestPart();
   const [dragging, setDragging] = useState<number | null>(null);
 
   useEffect(() => {
@@ -137,5 +139,5 @@ export function useScrubber() {
     onPointerCancel: () => setDragging(null),
   };
 
-  return { bar, elapsed, remaining, mixLabel, dragging: dragging !== null, handlers };
+  return { bar, elapsed, remaining, mixLabel, dragging: dragging !== null, handlers, bestPart };
 }

@@ -77,6 +77,9 @@ import com.music.violence.ui.player.MeshGradientBackground
 import com.music.violence.ui.player.MeshPalette
 import com.music.violence.ui.player.rememberArtworkColors
 import com.music.violence.ui.theme.AccentRed
+import com.music.violence.ui.violencestyle.LocalViolencePixelfall
+import com.music.violence.ui.violencestyle.PixelfallLayout
+import com.music.violence.ui.violencestyle.PixelfallSurface
 import kotlinx.coroutines.launch
 
 /**
@@ -304,25 +307,16 @@ private fun Stage(
                 )
             },
     ) {
-        // The soft colour behind everything, drawn from whatever the card is
-        // about and rotated per card — so no two backdrops in the run are the
-        // same colour. Keyed on the page as well as the artwork, or a card
-        // sharing a cover with the one before it would not crossfade at all.
-        MeshGradientBackground(palette = palette, trackKey = page.name, animated = false)
+        // Looping ocean video behind every Highlight Reel story card (via LocalOceanVideo).
+        com.music.violence.ui.components.SparklingOcean(shade = 0.32f)
         // Enough ink for white type, weighted to the top where the headline sits
         // and to the foot where the controls do.
-        //
-        // Lighter than it looks like it should be, because the mesh carries a
-        // vertical scrim of its own and the two stack: at the weights this
-        // started on, the lower half of every card came out near black and the
-        // backdrop read as a glow at the top rather than as a colour the card
-        // was painted in.
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.45f),
+                        0.0f to Color.Black.copy(alpha = 0.42f),
                         0.35f to Color.Black.copy(alpha = 0.10f),
                         1.0f to Color.Black.copy(alpha = 0.34f),
                     ),

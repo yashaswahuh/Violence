@@ -22,6 +22,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +37,15 @@ import com.music.violence.ui.components.backdrop.highlight.Highlight
 import com.music.violence.ui.components.backdrop.highlight.HighlightElement
 import com.music.violence.ui.components.backdrop.internal.ShapeProvider
 import com.music.violence.ui.components.backdrop.shadow.Shadow
+import com.music.violence.ui.eglass.GlassOpticsPresets
+import com.music.violence.ui.eglass.enhancedGlass
+import com.music.violence.ui.eglass.glassEdge
+import com.music.violence.ui.eglass.glassIsDark
+import com.music.violence.ui.eglass.glassLens
+import com.music.violence.ui.eglass.glassPane
+import com.music.violence.ui.eglass.shapeLens
+import com.music.violence.ui.violencestyle.LocalViolenceAccent
+import com.music.violence.ui.violencestyle.LocalViolenceStyle
 import androidx.compose.ui.unit.dp
 
 /** Whether the liquid glass nav bar is turned on — see [AppSettings.liquidGlass]. */
@@ -135,6 +145,13 @@ fun Modifier.lightweightLiquidGlass(
     shape: CornerBasedShape,
     fallbackColor: Color,
 ): Modifier {
+    if (enhancedGlass()) {
+        // The player's round buttons: clear glass over whatever is behind, in the fill they asked for.
+        val dark = glassIsDark()
+        // Clear glass takes the kit's own light tint: a dark fill here would stain it black.
+        val optics = GlassOpticsPresets.clear(dark).copy(shadow = 0f)
+        return glassPane(shape, optics, if (dark) Color(0xFF121214) else Color.White).clip(shape)
+    }
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFAFAFA)
@@ -172,6 +189,7 @@ fun Modifier.lightweightLiquidGlass(
  */
 @Composable
 fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier {
+    if (enhancedGlass()) return glassEdge(shape, glassIsDark())
     if (!LocalLiquidGlassEnabled.current || !isGlassSupported()) return this
     val shapeProvider = remember(shape) { ShapeProvider { shape } }
     return then(
@@ -212,6 +230,25 @@ fun Modifier.liquidGlass(
     }
     val backdrop = LocalAppBackdrop.current
     val exportedBackdrop = LocalGlassExport.current
+    if (enhancedGlass()) {
+        val dark = glassIsDark()
+        // Keep the crystal-clear bar base rather than surfaceTint's dark chrome fill, then
+        // whisper a hint of the current song/app accent into its tint and rim hairline.
+        val accent = if (LocalViolenceStyle.current.enabled) {
+            Color(LocalViolenceAccent.current.accent)
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
+        val base = GlassOpticsPresets.bar(dark)
+        val hintAlpha = if (dark) 0.14f else 0.18f
+        val tinted = lerp(base.tint.copy(alpha = 1f), accent, if (dark) 0.28f else 0.22f)
+            .copy(alpha = hintAlpha)
+        val border = lerp(base.border.copy(alpha = 1f), accent, 0.24f)
+            .copy(alpha = base.border.alpha)
+        val optics = base.copy(tint = tinted, border = border)
+        val floor = MaterialTheme.colorScheme.background
+        return glassLens(backdrop, floor, exportedBackdrop) { size -> shapeLens(shape, size, optics) }
+    }
     val density = LocalDensity.current
     val blurPx = with(density) { BLUR_RADIUS_DP.dp.toPx() } * GLASS_RESOLUTION_SCALE
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * GLASS_RESOLUTION_SCALE

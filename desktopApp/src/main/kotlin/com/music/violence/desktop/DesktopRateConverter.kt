@@ -1,5 +1,6 @@
 package com.music.violence.desktop
 
+import com.music.violence.playback.audio.NativeAudioDsp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -32,22 +33,31 @@ internal class DesktopRateConverter(
     private val reach = ZERO_CROSSINGS / cutoff
     private val reachFrames = kotlin.math.ceil(reach).toInt()
 
+    @Volatile
+    private var nativeHandle: Long = if (NativeAudioDsp.available) {
+        NativeAudioDsp.sincCreate(fromRate, toRate, channels)
+    } else {
+        0L
+    }
+
     /** The kernel from 0 to [reach], sampled [TABLE_RESOLUTION] times per input frame. */
-    private val table = FloatArray((reach * TABLE_RESOLUTION).toInt() + 2) { index ->
-        val x = index.toDouble() / TABLE_RESOLUTION
-        if (x >= reach) {
-            0f
-        } else {
-            val arg = PI * cutoff * x
-            val sinc = if (x == 0.0) 1.0 else sin(arg) / arg
-            // Blackman over the kernel's span.
-            val w = 0.42 + 0.5 * cos(PI * x / reach) + 0.08 * cos(2 * PI * x / reach)
-            (cutoff * sinc * w).toFloat()
+    private val table: FloatArray by lazy {
+        FloatArray((reach * TABLE_RESOLUTION).toInt() + 2) { index ->
+            val x = index.toDouble() / TABLE_RESOLUTION
+            if (x >= reach) {
+                0f
+            } else {
+                val arg = PI * cutoff * x
+                val sinc = if (x == 0.0) 1.0 else sin(arg) / arg
+                // Blackman over the kernel's span.
+                val w = 0.42 + 0.5 * cos(PI * x / reach) + 0.08 * cos(2 * PI * x / reach)
+                (cutoff * sinc * w).toFloat()
+            }
         }
     }
 
     /** Input held for the kernel's reach, starting [reachFrames] of silence before the first frame. */
-    private var held = FloatArray(4_096 * channels)
+    private var held = FloatArray(0)
     private var heldFrames = reachFrames
     /** Where the next output frame sits, in frames of [held]. */
     private var position = reachFrames.toDouble()
@@ -57,6 +67,14 @@ internal class DesktopRateConverter(
         private set
 
     fun process(input: FloatArray, count: Int): FloatArray {
+        val h = nativeHandle
+        if (h != 0L) {
+            val capacity = NativeAudioDsp.sincMaxOutputSamples(h, count)
+            if (output.size < capacity) output = FloatArray(capacity)
+            outputCount = NativeAudioDsp.sincProcess(h, input, count, output)
+            return output
+        }
+        if (held.isEmpty()) held = FloatArray(4_096 * channels)
         append(input, count)
         val capacity = (((heldFrames - position) / step).toInt() + 2) * channels
         if (output.size < capacity) output = FloatArray(capacity)
@@ -102,6 +120,15 @@ internal class DesktopRateConverter(
         if (held.size < needed) held = held.copyOf(maxOf(needed, held.size * 2))
         System.arraycopy(input, 0, held, heldFrames * channels, count)
         heldFrames += count / channels
+    }
+
+    @Suppress("DEPRECATION")
+    protected fun finalize() {
+        val h = nativeHandle
+        if (h != 0L) {
+            nativeHandle = 0L
+            NativeAudioDsp.sincDestroy(h)
+        }
     }
 
     private companion object {

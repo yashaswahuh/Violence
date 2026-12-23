@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Share2, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Share2, Sparkles, Square, Star } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, type MenuPlacement } from '@/components/Menu';
 import {
@@ -9,6 +9,7 @@ import {
   useSignedIn,
 } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
+import { toggleBestPartPreview, useBestPartPreview } from '@/playback/bestPartPreview';
 import { usePlayer } from '@/state/player';
 import { ShareDialog } from '@/share/ShareDialog';
 import { songToWebUrl, youtubeSong } from '@/share/songLinks';
@@ -81,6 +82,7 @@ function AccountItems({ track, onClose, onPlaylists }: { track: Track; onClose: 
 function TrackMenuItems({ track, onClose, onShare }: { track: Track; onClose: () => void; onShare: (() => void) | null }) {
   const [view, setView] = useState<'main' | 'playlists'>('main');
   const signedIn = useSignedIn();
+  const previewing = useBestPartPreview((s) => s.preview?.videoId === track.videoId);
   if (view === 'playlists') {
     return <PlaylistChoices videoId={track.videoId} onDone={onClose} onBack={() => setView('main')} />;
   }
@@ -93,6 +95,17 @@ function TrackMenuItems({ track, onClose, onShare }: { track: Track; onClose: ()
       <MenuItem icon={<ListEnd size={15} />} onSelect={() => (onClose(), addToQueue([track]))}>
         Add to Queue
       </MenuItem>
+      {track.videoId && (
+        <MenuItem
+          icon={previewing ? <Square size={14} /> : <Sparkles size={15} />}
+          onSelect={() => {
+            onClose();
+            void toggleBestPartPreview(track);
+          }}
+        >
+          {previewing ? 'Stop 15s Preview' : 'Preview Best Part (15s)'}
+        </MenuItem>
+      )}
       {onShare && (
         <MenuItem icon={<Share2 size={15} />} onSelect={() => (onClose(), onShare())}>
           Share…

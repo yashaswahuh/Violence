@@ -6,6 +6,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import com.music.violence.playback.audio.AudioBlock
 import com.music.violence.playback.audio.FloatAudioProcessor
+import com.music.violence.playback.audio.NativeAudioDsp
 import com.music.violence.playback.audio.PcmBoundary
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -26,6 +27,9 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
 
     @Volatile
     var enabled: Boolean = false
+
+    @Volatile
+    private var nativeHandle: Long = if (NativeAudioDsp.available) NativeAudioDsp.spatialCreate() else 0L
 
     /** How much wider the stereo image gets. 1.0 = untouched. */
     private val widthGain = 2.5f
@@ -48,12 +52,28 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     private var lowpassLeft = 0f
     private var lowpassRight = 0f
 
+    private fun ensureFallbackDelays() {
+        if (channelCount != 2 || sampleRate <= 0) return
+        val delaySamples = (sampleRate * DELAY_MS / 1000f)
+            .roundToInt()
+            .coerceAtLeast(1)
+        if (delayLeft.size != delaySamples) {
+            delayLeft = FloatArray(delaySamples)
+            delayRight = FloatArray(delaySamples)
+        }
+    }
+
     /**
      * Configures the Float32 DSP engine for [sampleRate] and [channelCount].
      */
     fun configure(sampleRate: Int, channelCount: Int) {
         this.sampleRate = sampleRate
         this.channelCount = channelCount
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.spatialConfigure(h, sampleRate, channelCount)
+            return
+        }
         if (channelCount != 2 || sampleRate <= 0) {
             delayLeft = FloatArray(0)
             delayRight = FloatArray(0)
@@ -62,13 +82,7 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             lowpassRight = 0f
             return
         }
-        val delaySamples = (sampleRate * DELAY_MS / 1000f)
-            .roundToInt()
-            .coerceAtLeast(1)
-        if (delayLeft.size != delaySamples) {
-            delayLeft = FloatArray(delaySamples)
-            delayRight = FloatArray(delaySamples)
-        }
+        ensureFallbackDelays()
         onFlush()
     }
 
@@ -79,6 +93,12 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     fun process(block: AudioBlock) {
         if (!enabled || block.frameCount == 0) return
         if (block.channelCount != 2) return // Spatial widening only applies to stereo
+
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.spatialProcessF32(h, block.samples, block.frameCount)
+            return
+        }
 
         val delaySize = delayLeft.size
         if (delaySize == 0) return
@@ -149,6 +169,10 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.spatialFlush(h)
+        }
         delayLeft.fill(0f)
         delayRight.fill(0f)
         delayIndex = 0
@@ -157,6 +181,10 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onReset() {
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.spatialReset(h)
+        }
         delayLeft = FloatArray(0)
         delayRight = FloatArray(0)
         delayIndex = 0
@@ -164,6 +192,15 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
         lowpassRight = 0f
         channelCount = 0
         sampleRate = 0
+    }
+
+    @Suppress("deprecation")
+    protected fun finalize() {
+        val h = nativeHandle
+        if (h != 0L) {
+            nativeHandle = 0L
+            NativeAudioDsp.spatialDestroy(h)
+        }
     }
 
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
@@ -176,6 +213,28 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
             outputBuffer.flip()
             return
         }
+
+        val h = nativeHandle
+        if (h != 0L && inputBuffer.isDirect && outputBuffer.isDirect) {
+            val inPos = inputBuffer.position()
+            val outPos = outputBuffer.position()
+            NativeAudioDsp.spatialProcessI16Direct(
+                h,
+                inputBuffer,
+                inPos,
+                inputBuffer.remaining(),
+                outputBuffer,
+                outPos,
+                outputBuffer.remaining(),
+                frameCount,
+            )
+            val bytes = frameCount * BYTES_PER_FRAME
+            inputBuffer.position(inPos + bytes)
+            outputBuffer.position(outPos + bytes)
+            outputBuffer.flip()
+            return
+        }
+        if (delayLeft.isEmpty()) ensureFallbackDelays()
 
         inputBuffer.order(ByteOrder.nativeOrder())
         outputBuffer.order(ByteOrder.nativeOrder())

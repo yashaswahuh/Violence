@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ImageBitmap
 import coil3.compose.LocalPlatformContext
 import com.music.violence.ui.graphics.ColorUtils
+import com.music.violence.ui.violencestyle.AccentMath
 import com.music.violence.ui.graphics.Swatch
 import com.music.violence.ui.graphics.forPixelAccess
 import com.music.violence.ui.graphics.paletteSwatches
@@ -143,6 +144,29 @@ fun rememberArtworkPalette(
 }
 
 /**
+ * Raw focal colour extracted from the artwork at [imageUrl], without page-theme lightness
+ * distortion, or null until decoded. Used by the Violence Style accent engine.
+ */
+@Composable
+fun rememberArtworkRawAccent(imageUrl: String?, artPx: Int = CARD_ART_PX): Int? =
+    rememberArtworkSeed(imageUrl, artPx)?.vibrant?.toArgb()
+
+/**
+ * Extended raw colours read off the artwork at [imageUrl]: [vibrant], [dominant], and [edge]
+ * followed by up to 8 distinct quantized swatches from the full cover, or null until decoded.
+ */
+@Composable
+fun rememberArtworkRichSwatches(imageUrl: String?, artPx: Int = CARD_ART_PX): List<Int>? {
+    val seed = rememberArtworkSeed(imageUrl, artPx)
+    return remember(seed) {
+        seed?.let {
+            (listOf(it.vibrant.toArgb(), it.dominant.toArgb(), it.edge.toArgb()) + it.swatches.map { c -> c.toArgb() })
+                .distinct()
+        }
+    }
+}
+
+/**
  * Reads top-band relative luminance from the cached palette decode.
  * Returns raw artwork luminance without applying top scrim calculations.
  */
@@ -243,65 +267,108 @@ private data class Seed(
     val vibrant: Color,
     val edge: Color,
     val topBandLuminance: Float,
+    val swatches: List<Color> = emptyList(),
 )
 
 /** Minimum swatch population ratio to be considered an accent candidate. */
 const val MIN_ACCENT_POPULATION_RATIO = 0.015f
 
 /**
- * Purple/magenta hues (250°..315°) are frequent digital imaging artifacts
- * (chromatic aberration / purple fringing on edges, compression noise in shadows)
- * and have extreme contrast against warm tones and dark backgrounds. Require a
- * much higher population presence and real chroma so accidental or negligible
- * purple details do not hijack the app and glow accent.
+ * Purple/magenta hues are frequent digital imaging artifacts (chromatic aberration / purple
+ * fringing on edges, compression noise in shadows) and have extreme contrast against warm tones
+ * and dark backgrounds. Require a higher population presence and real chroma so accidental or
+ * negligible purple details do not hijack the app and glow accent.
  */
-const val MIN_PURPLE_ACCENT_POPULATION_RATIO = 0.05f
-const val MIN_PURPLE_CHROMA = 0.18f
+const val MIN_PURPLE_ACCENT_POPULATION_RATIO = 0.03f
 
+/** OKLCH chroma a purple must have to count as a real colour of the cover and not a fringe. */
+const val MIN_PURPLE_CHROMA = 0.10f
+
+/** The OKLCH hue band of violet through magenta (pure blue is 264, violet 293, magenta 328). */
+private val PURPLE_HUES = 275f..335f
+
+/** How far apart two hues may be, in OKLCH degrees, and still count as one colour of the cover. */
+private const val HUE_CLUSTER_RADIUS_DEG = 20f
+
+/** A swatch needs this much OKLCH chroma to be a candidate at all; below it is grey to the eye. */
+private const val MIN_CANDIDATE_CHROMA = 0.04f
+
+/** Chroma that earns a swatch full marks: about the most a printed or screen cover reaches. */
+private const val FULL_MARKS_CHROMA = 0.22f
+
+/**
+ * The colour of the cover that should speak for it: the swatch the eye would call its accent.
+ *
+ * Judged in OKLCH rather than HSL. HSL lightness and saturation say a mid blue and a mid yellow are
+ * equally "vivid" and a dark navy "saturated", so the pick drifted toward dark, heavy colours and
+ * split one smooth gradient into several hue buckets of unequal width. OKLCH chroma is how colourful
+ * a swatch looks, OKLab lightness is how bright, and equal hue steps look equal.
+ */
 fun selectVibrantSwatch(swatches: List<Swatch>, dominant: Swatch): Swatch {
     val totalPopulation = swatches.sumOf { it.population }.coerceAtLeast(1)
 
-    val candidates = swatches.filter { swatch ->
-        val hsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
-        val h = hsl[0]
-        val s = hsl[1]
-        val l = hsl[2]
+    data class Candidate(
+        val swatch: Swatch,
+        val h: Float,
+        val chroma: Float,
+        val popRatio: Float,
+        val qualityScore: Float,
+    )
 
-        val r = (swatch.rgb shr 16) and 0xFF
-        val g = (swatch.rgb shr 8) and 0xFF
-        val b = swatch.rgb and 0xFF
-        val chroma = (maxOf(r, g, b) - minOf(r, g, b)) / 255f
+    val candidates = swatches.mapNotNull { swatch ->
+        val ok = AccentMath.toOklch(swatch.rgb)
         val popRatio = swatch.population.toFloat() / totalPopulation
 
         // Must not be near-black / shadow or near-white / highlight
-        if (l < 0.12f || l > 0.92f) return@filter false
-
+        if (ok.l < 0.20f || ok.l > 0.94f) return@mapNotNull null
         // Must have perceptible chromaticity
-        if (chroma < 0.08f || s < 0.15f) return@filter false
+        if (ok.c < MIN_CANDIDATE_CHROMA) return@mapNotNull null
 
-        val isPurpleOrMagenta = h in 250f..315f
-        if (isPurpleOrMagenta) {
-            popRatio >= MIN_PURPLE_ACCENT_POPULATION_RATIO && chroma >= MIN_PURPLE_CHROMA
+        // Prefer vivid mid-tone focal colours over murky shadows or washed highlights.
+        val lightnessWeight = when {
+            ok.l < 0.40f -> 0.55f + 0.45f * ((ok.l - 0.20f) / 0.20f)
+            ok.l > 0.80f -> 0.55f + 0.45f * ((0.94f - ok.l) / 0.14f)
+            else -> 1f
+        }
+        val quality = (ok.c / FULL_MARKS_CHROMA).coerceAtMost(1.2f) * lightnessWeight
+        Candidate(swatch, ok.h, ok.c, popRatio, quality)
+    }
+
+    if (candidates.isEmpty()) return dominant
+
+    // Cluster nearby hues so smooth gradients on album covers combine their visual presence
+    // instead of losing to a single flat muted box.
+    val sorted = candidates.sortedByDescending { it.qualityScore * it.popRatio.pow(0.25f) }
+    val clusters = mutableListOf<MutableList<Candidate>>()
+    for (c in sorted) {
+        val target = clusters.firstOrNull { group ->
+            AccentMath.hueDistance(c.h, group.first().h) <= HUE_CLUSTER_RADIUS_DEG
+        }
+        if (target != null) {
+            target += c
         } else {
-            popRatio >= MIN_ACCENT_POPULATION_RATIO
+            clusters += mutableListOf(c)
         }
     }
 
-    if (candidates.isEmpty()) {
-        return dominant
+    val validClusters = clusters.filter { group ->
+        val clusterPop = group.sumOf { it.swatch.population }.toFloat() / totalPopulation
+        val rep = group.first()
+        if (rep.h in PURPLE_HUES) {
+            clusterPop >= MIN_PURPLE_ACCENT_POPULATION_RATIO && rep.chroma >= MIN_PURPLE_CHROMA
+        } else {
+            clusterPop >= MIN_ACCENT_POPULATION_RATIO
+        }
     }
 
-    return candidates.maxBy { swatch ->
-        val hsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
-        val s = hsl[1]
-        val r = (swatch.rgb shr 16) and 0xFF
-        val g = (swatch.rgb shr 8) and 0xFF
-        val b = swatch.rgb and 0xFF
-        val chroma = (maxOf(r, g, b) - minOf(r, g, b)) / 255f
-        val popRatio = swatch.population.toFloat() / totalPopulation
+    if (validClusters.isEmpty()) return dominant
 
-        (chroma * 0.65f + s * 0.35f) * popRatio.pow(0.75f)
+    val winningCluster = validClusters.maxBy { group ->
+        val clusterPop = group.sumOf { it.swatch.population }.toFloat() / totalPopulation
+        val rep = group.first()
+        rep.qualityScore * clusterPop.pow(0.55f)
     }
+    return winningCluster.first().swatch
 }
 
 private fun seedOf(bitmap: ImageBitmap): Seed? {
@@ -310,11 +377,28 @@ private fun seedOf(bitmap: ImageBitmap): Seed? {
 
     val dominant = all.maxBy { it.population }
     val vibrant = selectVibrantSwatch(all, dominant)
+    val distinctSwatches = mutableListOf<Color>()
+    val hslA = FloatArray(3)
+    val hslB = FloatArray(3)
+    for (sw in all.sortedByDescending { it.population }) {
+        val candidate = Color(sw.rgb)
+        ColorUtils.colorToHSL(sw.rgb, hslA)
+        val tooClose = distinctSwatches.any { existing ->
+            ColorUtils.colorToHSL(existing.toArgb(), hslB)
+            val hueGap = kotlin.math.abs(hslA[0] - hslB[0]).let { kotlin.math.min(it, 360f - it) }
+            hueGap < 15f && kotlin.math.abs(hslA[2] - hslB[2]) < 0.12f
+        }
+        if (!tooClose) {
+            distinctSwatches += candidate
+            if (distinctSwatches.size >= 8) break
+        }
+    }
     return Seed(
         dominant = Color(dominant.rgb),
         vibrant = Color(vibrant.rgb),
         edge = bitmap.bottomEdgeColor(),
         topBandLuminance = bitmap.topBandRelativeLuminance(),
+        swatches = distinctSwatches,
     )
 }
 

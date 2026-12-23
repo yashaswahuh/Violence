@@ -104,7 +104,7 @@ internal fun DesktopCanvasVideo(spec: CanvasVideoSpec, modifier: Modifier) {
                     // cannot be decoded into the same array.
                     frame = Image.makeRaster(info, pixels.copyOf(), decoder.width * 4).toComposeImageBitmap()
                     val spent = System.currentTimeMillis() - started
-                    delay((decoder.frameIntervalMillis - spent).coerceAtLeast(0L))
+                    delay((decoder.frameIntervalMillis.coerceAtLeast(33L) - spent).coerceAtLeast(0L))
                 }
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { decoder.close() }

@@ -626,6 +626,49 @@ object Innertube {
         put("params", Base64.getEncoder().encodeToString(bytes))
     }
 
+    /** Fetches YouTube's web `next` payload containing Most Replayed heatmap markers when available. */
+    suspend fun fetchHeatMarkers(videoId: String): JsonObject = withRetry {
+        client.post("$YOUTUBE_ORIGIN/youtubei/v1/next") {
+            contentType(ContentType.Application.Json)
+            parameter("prettyPrint", "false")
+            header("X-Origin", YOUTUBE_ORIGIN)
+            header("Origin", YOUTUBE_ORIGIN)
+            header("Referer", "$YOUTUBE_ORIGIN/watch?v=$videoId")
+            header("User-Agent", WEB_USER_AGENT)
+            setBody(
+                buildJsonObject {
+                    putJsonObject("context") {
+                        putJsonObject("client") {
+                            put("clientName", "WEB")
+                            put("clientVersion", "2.20250401.00.00")
+                            put("hl", currentLanguage)
+                            put("gl", currentRegion)
+                        }
+                    }
+                    put("videoId", videoId)
+                },
+            )
+        }.body<JsonObject>()
+    }
+
+    /**
+     * Queries SponsorBlock's privacy-preserving hash-prefix API for crowd-sourced highlight
+     * (`poi_highlight`) and non-music (`music_offtopic`) timestamps. Returns empty array on 404.
+     */
+    suspend fun fetchSponsorBlock(videoId: String): JsonArray {
+        val hashPrefix = MessageDigest.getInstance("SHA-256")
+            .digest(videoId.toByteArray(Charsets.UTF_8))
+            .take(2)
+            .joinToString("") { "%02x".format(Locale.ROOT, it) }
+        val text = client.get("https://sponsor.ajay.app/api/skipSegments/$hashPrefix") {
+            parameter("categories", """["poi_highlight","music_offtopic"]""")
+            header("User-Agent", "ViolenceMusic/1.0.0")
+            timeout { requestTimeoutMillis = 4_000L }
+        }.bodyAsText().trim()
+        if (!text.startsWith("[")) return JsonArray(emptyList())
+        return json.parseToJsonElement(text) as? JsonArray ?: JsonArray(emptyList())
+    }
+
     suspend fun search(query: String, params: String? = null, anonymous: Boolean = true): JsonObject =
         if (anonymous) {
             postMusicAnonymous("search", region = searchRegion) {

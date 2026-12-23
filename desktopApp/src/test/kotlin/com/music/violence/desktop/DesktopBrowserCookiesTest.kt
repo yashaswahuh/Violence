@@ -22,7 +22,7 @@ class DesktopBrowserCookiesTest {
             {
               "profile": {
                 "info_cache": {
-                  "Default": { "name": "Kushagra" },
+                  "Default": { "name": "Alex" },
                   "Profile 26": { "name": "Music account" }
                 }
               }
@@ -30,7 +30,7 @@ class DesktopBrowserCookiesTest {
         """.trimIndent()
 
         assertEquals(
-            mapOf("Default" to "Kushagra", "Profile 26" to "Music account"),
+            mapOf("Default" to "Alex", "Profile 26" to "Music account"),
             DesktopBrowserCookies.chromiumProfileNames(state),
         )
     }

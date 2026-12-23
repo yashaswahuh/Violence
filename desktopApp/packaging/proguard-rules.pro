@@ -59,13 +59,29 @@
 -keep class org.schabi.newpipe.** { *; }
 -dontwarn org.schabi.newpipe.**
 
-# Our own JNI entry points: the analyser's symbol names encode this package.
+# Our own JNI entry points: the analyser's and Rust DSP's symbol names encode these packages.
 -keep class com.music.violence.playback.smart.** { *; }
+-keep class com.music.violence.playback.audio.NativeAudioDsp { *; }
 
 # Anything with a native method, and whatever it is called from.
 -keepclasseswithmembernames class * {
     native <methods>;
 }
+
+# JNA (macOS AppKit/ObjC bridge & Windows DPAPI) uses reflection and dynamic proxies.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.Library { *; }
+-keep class * implements com.sun.jna.Callback { *; }
+-keep class * extends com.sun.jna.Structure { *; }
+-dontwarn com.sun.jna.**
+
+# JavaFX WebView & JSObject bridge (PoToken BotGuard & web sign-in) call back via JNI/reflection.
+-keep class javafx.** { *; }
+-keep class com.sun.javafx.** { *; }
+-keep class netscape.javascript.** { *; }
+-dontwarn javafx.**
+-dontwarn com.sun.javafx.**
+-dontwarn netscape.javascript.**
 
 # Referenced but not on the path, and never reached at runtime either.
 #

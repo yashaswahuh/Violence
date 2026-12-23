@@ -36,7 +36,7 @@ internal object DesktopAppearanceSettings {
     private val _hideVolumeBar = flag(KEY_HIDE_VOLUME_BAR, false)
     private val _ambientBackdrop = flag(KEY_AMBIENT_BACKDROP, false)
     private val _saveSyncedLyricsWithDownloads = flag(KEY_SAVE_SYNCED_LYRICS_WITH_DOWNLOADS, true)
-    private val _pauseBackgroundVisualsWhenHidden = flag(KEY_PAUSE_BACKGROUND_VISUALS_WHEN_HIDDEN, false)
+    private val _pauseBackgroundVisualsWhenHidden = flag(KEY_PAUSE_BACKGROUND_VISUALS_WHEN_HIDDEN, true)
     private val _constrainImageCacheMemory = flag(KEY_CONSTRAIN_IMAGE_CACHE_MEMORY, false)
 
     // Violence Style settings
@@ -48,6 +48,32 @@ internal object DesktopAppearanceSettings {
     private val _styleCustomColor = intFlag(KEY_STYLE_CUSTOM_COLOR, StyleDefaults.CUSTOM_COLOR)
     private val _styleHeadingFont = enumFlag(KEY_STYLE_HEADING_FONT, StyleDefaults.HEADING_FONT, StyleHeadingFont.entries.toTypedArray())
     private val _styleReduceTransparency = flag(KEY_STYLE_REDUCE_TRANSPARENCY, false)
+    private val _pixelfall = flag(KEY_PIXELFALL, true)
+    private val _pixelfallTrueColors = flag(KEY_PIXELFALL_TRUE_COLORS, true)
+    private val _liquidGlass = flag(KEY_LIQUID_GLASS, true)
+    private val _enhancedLiquidGlass = flag(KEY_ENHANCED_LIQUID_GLASS, true)
+    private val _liquidGlassDispersion = flag(KEY_LIQUID_GLASS_DISPERSION, true)
+
+    // Ensure Pixelfall is enabled by default for upgrading users (unless Violence Style is on),
+    // and never leave both Violence Style and Pixelfall active simultaneously.
+    init {
+        val prefs = DesktopPersistence()
+        if (!prefs.boolean(KEY_PIXELFALL_DEFAULT_V1, false)) {
+            prefs.saveBoolean(KEY_PIXELFALL_DEFAULT_V1, true)
+            if (!_violenceStyleEnabled.value && !_pixelfall.value) {
+                prefs.saveBoolean(KEY_PIXELFALL, true)
+                _pixelfall.value = true
+            }
+        }
+        if (_pixelfall.value && _violenceStyleEnabled.value) {
+            prefs.saveBoolean(KEY_VIOLENCE_STYLE_ENABLED, false)
+            _violenceStyleEnabled.value = false
+        }
+        if (!_liquidGlass.value && _enhancedLiquidGlass.value) {
+            prefs.saveBoolean(KEY_ENHANCED_LIQUID_GLASS, false)
+            _enhancedLiquidGlass.value = false
+        }
+    }
 
     private val _styleState = MutableStateFlow(buildStyleState())
 
@@ -85,6 +111,21 @@ internal object DesktopAppearanceSettings {
     val styleHeadingFont: StateFlow<StyleHeadingFont> = _styleHeadingFont
     val styleReduceTransparency: StateFlow<Boolean> = _styleReduceTransparency
 
+    /** Pixelfall (experimental): animated dithered visualizer gradients from song art. Default ON for desktop redesign. */
+    val pixelfall: StateFlow<Boolean> = _pixelfall
+
+    /** Pixelfall multi-swatch extraction (true) vs preset-leaning harmonies (false). Default ON. */
+    val pixelfallTrueColors: StateFlow<Boolean> = _pixelfallTrueColors
+
+    /** Real-time SkSL Liquid Glass surfaces over Pixelfall. Default ON. */
+    val liquidGlass: StateFlow<Boolean> = _liquidGlass
+
+    /** Enhanced Liquid Glass optics (bevel refraction, studio rim, caustic, press glow). Default ON. */
+    val enhancedLiquidGlass: StateFlow<Boolean> = _enhancedLiquidGlass
+
+    /** Prismatic chromatic dispersion along curved glass edges. Default ON. */
+    val liquidGlassDispersion: StateFlow<Boolean> = _liquidGlassDispersion
+
     fun setReduceAnimation(value: Boolean) = write(KEY_REDUCE_ANIMATION, value, _reduceAnimation)
     fun setReduceDynamicBlur(value: Boolean) = write(KEY_REDUCE_DYNAMIC_BLUR, value, _reduceDynamicBlur)
     fun setHideVolumeBar(value: Boolean) = write(KEY_HIDE_VOLUME_BAR, value, _hideVolumeBar)
@@ -93,7 +134,11 @@ internal object DesktopAppearanceSettings {
     fun setPauseBackgroundVisualsWhenHidden(value: Boolean) = write(KEY_PAUSE_BACKGROUND_VISUALS_WHEN_HIDDEN, value, _pauseBackgroundVisualsWhenHidden)
     fun setConstrainImageCacheMemory(value: Boolean) = write(KEY_CONSTRAIN_IMAGE_CACHE_MEMORY, value, _constrainImageCacheMemory)
 
-    fun setViolenceStyleEnabled(value: Boolean) = write(KEY_VIOLENCE_STYLE_ENABLED, value, _violenceStyleEnabled)
+    /** Only one of Violence Style and Pixelfall is ever on: turning one on turns the other off. */
+    fun setViolenceStyleEnabled(value: Boolean) {
+        if (value && _pixelfall.value) write(KEY_PIXELFALL, false, _pixelfall)
+        write(KEY_VIOLENCE_STYLE_ENABLED, value, _violenceStyleEnabled)
+    }
     fun setStyleBackground(value: StyleBackground) = writeEnum(KEY_STYLE_BACKGROUND, value, _styleBackground)
     fun setStyleMotion(value: StyleMotion) = writeEnum(KEY_STYLE_MOTION, value, _styleMotion)
     fun setStyleIntensity(value: StyleIntensity) = writeEnum(KEY_STYLE_INTENSITY, value, _styleIntensity)
@@ -101,14 +146,28 @@ internal object DesktopAppearanceSettings {
     fun setStyleCustomColor(value: Int) = writeInt(KEY_STYLE_CUSTOM_COLOR, value, _styleCustomColor)
     fun setStyleHeadingFont(value: StyleHeadingFont) = writeEnum(KEY_STYLE_HEADING_FONT, value, _styleHeadingFont)
     fun setStyleReduceTransparency(value: Boolean) = write(KEY_STYLE_REDUCE_TRANSPARENCY, value, _styleReduceTransparency)
+    fun setPixelfall(value: Boolean) {
+        if (value && _violenceStyleEnabled.value) write(KEY_VIOLENCE_STYLE_ENABLED, false, _violenceStyleEnabled)
+        write(KEY_PIXELFALL, value, _pixelfall)
+    }
+    fun setPixelfallTrueColors(value: Boolean) = write(KEY_PIXELFALL_TRUE_COLORS, value, _pixelfallTrueColors)
+    fun setLiquidGlass(value: Boolean) {
+        if (!value && _enhancedLiquidGlass.value) {
+            write(KEY_ENHANCED_LIQUID_GLASS, false, _enhancedLiquidGlass)
+        }
+        write(KEY_LIQUID_GLASS, value, _liquidGlass)
+    }
+    fun setEnhancedLiquidGlass(value: Boolean) = write(KEY_ENHANCED_LIQUID_GLASS, value, _enhancedLiquidGlass)
+    fun setLiquidGlassDispersion(value: Boolean) = write(KEY_LIQUID_GLASS_DISPERSION, value, _liquidGlassDispersion)
 
     /** Builds the current StyleState snapshot. */
     fun currentStyleState(): StyleState = _styleState.value
 
     private fun buildStyleState(): StyleState {
         val enabled = _violenceStyleEnabled.value
-        return if (!enabled) StyleState.DISABLED else StyleState(
-            enabled = true,
+        val pixelfallOn = _pixelfall.value
+        return if (!enabled && !pixelfallOn) StyleState.DISABLED else StyleState(
+            enabled = enabled,
             background = _styleBackground.value,
             motion = _styleMotion.value,
             intensity = _styleIntensity.value,
@@ -121,6 +180,7 @@ internal object DesktopAppearanceSettings {
             liteReason = null,
             reduceMotion = _reduceAnimation.value,
             highContrast = false,
+            pixelfall = pixelfallOn,
         )
     }
 
@@ -162,4 +222,10 @@ internal object DesktopAppearanceSettings {
     internal const val KEY_STYLE_CUSTOM_COLOR = "violence_style.custom_color"
     internal const val KEY_STYLE_HEADING_FONT = "violence_style.heading_font"
     internal const val KEY_STYLE_REDUCE_TRANSPARENCY = "violence_style.reduce_transparency"
+    internal const val KEY_PIXELFALL = "violence_style.pixelfall"
+    internal const val KEY_PIXELFALL_DEFAULT_V1 = "violence_style.pixelfall_default_v1"
+    internal const val KEY_PIXELFALL_TRUE_COLORS = "violence_style.pixelfall_true_colors"
+    internal const val KEY_LIQUID_GLASS = "desktop_liquid_glass"
+    internal const val KEY_ENHANCED_LIQUID_GLASS = "desktop_enhanced_liquid_glass"
+    internal const val KEY_LIQUID_GLASS_DISPERSION = "desktop_liquid_glass_dispersion"
 }

@@ -137,6 +137,8 @@ fun SearchScreen(
      * the one search box the window needs, so the page there is results only.
      */
     showField: Boolean = true,
+    /** The big "Search" heading above the search field. */
+    showTitle: Boolean = false,
     /**
      * Whether the page is searching the device's Local Music folder instead of
      * YouTube. The phone's top bar flips this; the desktop never does.
@@ -207,6 +209,12 @@ fun SearchScreen(
         // clear it fully — status bar inset + bar height + breathing gap — so
         // the search field sits cleanly below the bar instead of overlapping it.
         Column(modifier = Modifier.padding(top = topPadding)) {
+            if (showTitle) {
+                com.music.violence.ui.components.DesktopPageHeader(
+                    title = stringResource(Res.string.search),
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
             if (showField) {
                 SearchField(
                     query = query,

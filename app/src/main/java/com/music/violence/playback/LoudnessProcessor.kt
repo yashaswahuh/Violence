@@ -1,6 +1,7 @@
 package com.music.violence.playback
 
 import com.music.violence.playback.audio.AudioBlock
+import com.music.violence.playback.audio.NativeAudioDsp
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -94,6 +95,9 @@ class LoudnessProcessor {
     @Volatile
     private var snap = true
 
+    @Volatile
+    private var nativeHandle: Long = if (NativeAudioDsp.available) NativeAudioDsp.loudnessCreate() else 0L
+
     /** Points this chain at a track, and the one after it. Called from the app thread. */
     fun track(mediaId: String?, nextMediaId: String?) {
         this.mediaId = mediaId
@@ -116,21 +120,42 @@ class LoudnessProcessor {
     fun configure(sampleRate: Int, channelCount: Int) {
         this.sampleRate = sampleRate
         this.channelCount = channelCount
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.loudnessConfigure(h, sampleRate, channelCount)
+        }
         glideCoef = coefficient(GLIDE_SECONDS, sampleRate)
         releaseCoef = coefficient(RELEASE_SECONDS, sampleRate)
         snap = true
     }
 
     fun flush() {
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.loudnessFlush(h)
+        }
         reduction = 1f
         snap = true
     }
 
     fun reset() {
+        val h = nativeHandle
+        if (h != 0L) {
+            NativeAudioDsp.loudnessReset(h)
+        }
         sampleRate = 0
         channelCount = 0
         reduction = 1f
         snap = true
+    }
+
+    @Suppress("deprecation")
+    protected fun finalize() {
+        val h = nativeHandle
+        if (h != 0L) {
+            nativeHandle = 0L
+            NativeAudioDsp.loudnessDestroy(h)
+        }
     }
 
     fun process(block: AudioBlock) {
@@ -140,6 +165,13 @@ class LoudnessProcessor {
 
         val targetGain = targetGain()
         val targetTrim = trimTarget
+        val h = nativeHandle
+        if (h != 0L) {
+            val shouldSnap = snap
+            if (shouldSnap) snap = false
+            NativeAudioDsp.loudnessProcessF32(h, block.samples, frames, targetGain, targetTrim, holdLimiter, shouldSnap)
+            return
+        }
         if (snap) {
             currentGain = targetGain
             currentTrim = targetTrim

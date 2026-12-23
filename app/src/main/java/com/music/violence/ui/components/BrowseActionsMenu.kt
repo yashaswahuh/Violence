@@ -92,7 +92,7 @@ data class BrowseTarget(
  * and Shuffle; the page's own header already carries both, so there they are
  * null and the menu is the queue rows and the download.
  *
- * The queue rows are always offered. They are the reason this menu exists: a
+ * The queue rows are offered for every release. They are the reason this menu exists: a
  * release is exactly the kind of thing someone wants *after* what is playing
  * rather than instead of it, and until now the only way to queue one was to
  * open it and long-press its tracks one at a time.
@@ -104,8 +104,9 @@ data class BrowseTarget(
 @Composable
 fun BrowseActionsMenu(
     target: BrowseTarget,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
+    /** Null, with [onAddToQueue], for an artist: a selection of their work is no running order. */
+    onPlayNext: (() -> Unit)?,
+    onAddToQueue: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onPlay: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
@@ -120,10 +121,10 @@ fun BrowseActionsMenu(
      */
     onShare: (() -> Unit)? = null,
     /**
-     * Set whenever [target] is a playlist, regardless of who owns it — pinning
-     * doesn't touch the account, only what sits at the top of this device's
-     * Library tab. Null everywhere else (albums, artists), where "pin" has
-     * nothing to mean.
+     * Set whenever [target] is a playlist, regardless of who owns it, and for an
+     * artist on the redesigned Library — pinning doesn't touch the account, only
+     * what leads its row on this device's Library tab. Null everywhere else,
+     * where "pin" has nothing to mean.
      */
     isPinned: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
@@ -174,16 +175,8 @@ fun BrowseActionsMenu(
         ) {
             onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
             onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
-            ActionRow(
-                SfIcons.PlayNext,
-                stringResource(R.string.play_next),
-                onClick = onPlayNext,
-            )
-            ActionRow(
-                SfIcons.PlayLast,
-                stringResource(R.string.add_to_queue),
-                onClick = onAddToQueue,
-            )
+            onPlayNext?.let { ActionRow(SfIcons.PlayNext, stringResource(R.string.play_next), onClick = it) }
+            onAddToQueue?.let { ActionRow(SfIcons.PlayLast, stringResource(R.string.add_to_queue), onClick = it) }
             onDownloadAll?.let { download ->
                 // Saying which of the three it is, rather than offering the same row
                 // whatever the state — this is where a release is asked for now that

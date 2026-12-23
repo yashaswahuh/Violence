@@ -51,6 +51,24 @@ object PcmBoundary {
             return 0
         }
 
+        if (NativeAudioDsp.available && inputBuffer.isDirect) {
+            val nativeEnc = encoding.toNativeCode()
+            val pos = inputBuffer.position()
+            val rem = inputBuffer.remaining()
+            val decoded = NativeAudioDsp.pcmDecodeDirect(
+                inputBuffer,
+                pos,
+                rem,
+                nativeEnc,
+                destinationBlock.samples,
+                channelCount,
+                framesToRead,
+            )
+            inputBuffer.position(pos + decoded * bytesPerFrame)
+            destinationBlock.reset(decoded)
+            return decoded
+        }
+
         val totalSamples = framesToRead * channelCount
         var dstIdx = 0
         when (encoding) {
@@ -119,6 +137,24 @@ object PcmBoundary {
         val availableOutputFrames = outputBuffer.remaining() / bytesPerFrame
         val framesToWrite = minOf(requestedFrames, availableOutputFrames)
         if (framesToWrite <= 0) return 0
+
+        if (NativeAudioDsp.available && outputBuffer.isDirect) {
+            val nativeEnc = encoding.toNativeCode()
+            val pos = outputBuffer.position()
+            val rem = outputBuffer.remaining()
+            val written = NativeAudioDsp.pcmEncodeDirect(
+                sourceBlock.samples,
+                startFrame,
+                nativeEnc,
+                outputBuffer,
+                pos,
+                rem,
+                channelCount,
+                framesToWrite,
+            )
+            outputBuffer.position(pos + written * bytesPerFrame)
+            return written
+        }
 
         var srcIdx = startFrame * channelCount
         val totalSamples = framesToWrite * channelCount
@@ -192,5 +228,12 @@ object PcmBoundary {
         if (f == Float.POSITIVE_INFINITY) return 1.0f
         if (f == Float.NEGATIVE_INFINITY) return -1.0f
         return f
+    }
+
+    private fun PcmEncoding.toNativeCode(): Int = when (this) {
+        PcmEncoding.PCM_16BIT -> NativeAudioDsp.ENC_PCM_16_LE
+        PcmEncoding.PCM_24BIT_PACKED -> NativeAudioDsp.ENC_PCM_24_LE
+        PcmEncoding.PCM_32BIT -> NativeAudioDsp.ENC_PCM_32_LE
+        PcmEncoding.PCM_FLOAT -> NativeAudioDsp.ENC_PCM_FLOAT_LE
     }
 }

@@ -1,5 +1,7 @@
 package com.music.violence.ui.player
 
+import com.music.violence.data.innertube.BestPart
+import com.music.violence.data.innertube.BestPartCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.constrainHeight
@@ -895,6 +897,18 @@ fun NowPlayingScreen(
     val scrub = rememberPlayerScrub(song.videoId, position, durationMs)
     // Read by the scrubber itself — see [PlayerScrubber.shown].
     val shown: () -> Float = { scrub.shown(position.positionMs, durationMs) }
+    var bestPart by remember(song.videoId) { mutableStateOf<BestPart?>(null) }
+    LaunchedEffect(song.videoId, durationMs, lyrics) {
+        bestPart = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            BestPartCache.resolve(song.videoId, durationMs, lyrics)
+        }
+    }
+    val bestPartWindow = bestPart
+        ?.takeIf { durationMs > 0L && !scrub.scrubbing }
+        ?.let { bp ->
+            (bp.startMs.toFloat() / durationMs).coerceIn(0f, 1f)..(bp.endMs.toFloat() / durationMs).coerceIn(0f, 1f)
+        }
+    val onJumpToBestPart: (() -> Unit)? = bestPart?.let { bp -> { onSeek(bp.startMs) } }
     // Back restarts the track rather than stepping back once it is a few
     // seconds in. Derived, so this scope hears about the playhead once, when
     // it crosses that point, rather than on every tick.
@@ -1872,8 +1886,23 @@ fun NowPlayingScreen(
     // fixed white, see [LocalPlayerTint].
     // Back to plain white while a Spotify Canvas fills the screen: the video
     // is the backdrop then, not the sleeve the tint was read from.
+    val pixelfallBackdrop = com.music.violence.ui.violencestyle.LocalViolencePixelfall.current
+    val pixelfallTint = pixelfallBackdrop?.let {
+        remember(it.palette) {
+            Color(
+                com.music.violence.ui.violencestyle.PixelfallColors.tone(
+                    it.palette,
+                    com.music.violence.ui.violencestyle.PixelfallLayout.PLAYER,
+                ).soft,
+            )
+        }
+    }
     val playerTint by animateColorAsState(
-        targetValue = if (spotifyCanvasPresentation) Color.White else artworkTint,
+        targetValue = when {
+            spotifyCanvasPresentation -> Color.White
+            pixelfallTint != null -> pixelfallTint
+            else -> artworkTint
+        },
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "playerTint",
     )
@@ -1949,7 +1978,19 @@ fun NowPlayingScreen(
                     background = { backgroundModifier ->
                         // The whole screen is the sheets' frost source: there is
                         // no full-bleed banner here to be it instead.
-                        fullArtworkBlurContent(backgroundModifier.hazeSource(playerHaze))
+                        if (pixelfallBackdrop != null && !spotifyCanvasPresentation) {
+                            Box(modifier = backgroundModifier.hazeSource(playerHaze)) {
+                                com.music.violence.ui.violencestyle.PixelfallBackdrop(
+                                    pixelfall = pixelfallBackdrop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (panelOpen) {
+                                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+                                }
+                            }
+                        } else {
+                            fullArtworkBlurContent(backgroundModifier.hazeSource(playerHaze))
+                        }
                     },
                     artwork = { artworkModifier, glowRounded ->
                         LandscapeArtwork(
@@ -2091,6 +2132,9 @@ fun NowPlayingScreen(
                                         ?.let { it.start..it.end },
                                     onScrub = onScrub,
                                     onScrubFinished = onScrubFinished,
+                                    bestPartMs = bestPart?.startMs,
+                                    bestPartWindow = bestPartWindow,
+                                    onJumpToBestPart = onJumpToBestPart,
                                 ) {
                                     PlaybackQualityLabel(
                                         song = song,
@@ -2255,29 +2299,39 @@ fun NowPlayingScreen(
                     animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
                     label = "fullArtworkBackdropCrossfade",
                 )
-                if (legacyMeshBackdrop) {
-                    // v1.5's backdrop, restored verbatim: no seam, because the blobs
-                    // are not anchored to anything on screen — they fill the player and
-                    // the artwork simply sits on top of them. Keyed on the track, so
-                    // they drift when the player opens and on every skip, then rest.
-                    // Position ticks recompose this screen twice a second and must not
-                    // drag a full-screen blur along with them, which is why the palette
-                    // is passed as one immutable value.
-                    MeshGradientBackground(
-                        palette = rememberArtworkColors(remoteArt, canvasFrame),
-                        trackKey = song.videoId,
-                        modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
+                if (pixelfallBackdrop != null && !spotifyCanvasPresentation) {
+                    com.music.violence.ui.violencestyle.PixelfallBackdrop(
+                        pixelfall = pixelfallBackdrop,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                } else if (!tabletArtworkBackdrop && !spotifyCanvasPresentation) {
-                    ArtworkMeshBackdrop(
-                        mesh = artMesh,
-                        seam = if (canvasFirstPortrait) renderedCanvasBottom else if (heroMode) heroHeight else 0.dp,
-                        modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
+                    if (lyricsOpen || queueOpen) {
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)))
+                    }
+                } else {
+                    if (legacyMeshBackdrop) {
+                        // v1.5's backdrop, restored verbatim: no seam, because the blobs
+                        // are not anchored to anything on screen — they fill the player and
+                        // the artwork simply sits on top of them. Keyed on the track, so
+                        // they drift when the player opens and on every skip, then rest.
+                        // Position ticks recompose this screen twice a second and must not
+                        // drag a full-screen blur along with them, which is why the palette
+                        // is passed as one immutable value.
+                        MeshGradientBackground(
+                            palette = rememberArtworkColors(remoteArt, canvasFrame),
+                            trackKey = song.videoId,
+                            modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
+                        )
+                    } else if (!tabletArtworkBackdrop && !spotifyCanvasPresentation) {
+                        ArtworkMeshBackdrop(
+                            mesh = artMesh,
+                            seam = if (canvasFirstPortrait) renderedCanvasBottom else if (heroMode) heroHeight else 0.dp,
+                            modifier = Modifier.graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
+                        )
+                    }
+                    fullArtworkBlurContent(
+                        Modifier.graphicsLayer { alpha = fullArtworkBackdropAlpha },
                     )
                 }
-                fullArtworkBlurContent(
-                    Modifier.graphicsLayer { alpha = fullArtworkBackdropAlpha },
-                )
 
                 // Mount once, behind the controls. A known portrait aspect changes the
                 // invisible view to full-player bounds before its first frame is shown.
@@ -3754,6 +3808,9 @@ fun NowPlayingScreen(
                             ?.let { it.start..it.end },
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
+                        bestPartMs = bestPart?.startMs,
+                        bestPartWindow = bestPartWindow,
+                        onJumpToBestPart = onJumpToBestPart,
                     ) {
                         PlaybackQualityLabel(
                             song = song,

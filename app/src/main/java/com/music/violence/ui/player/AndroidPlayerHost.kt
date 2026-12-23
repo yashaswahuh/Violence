@@ -1,5 +1,6 @@
 package com.music.violence.ui.player
 
+import com.music.violence.ui.eglass.AppToast
 import com.music.violence.wear.WearBridge
 import android.content.Context
 import android.database.ContentObserver
@@ -9,14 +10,20 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.violence.data.YtMusicRepository
 import com.music.violence.data.canvas.CanvasArtwork
 import com.music.violence.data.canvas.CanvasRepository
+import com.music.violence.data.innertube.Innertube
+import com.music.violence.data.innertube.PlaybackTracker
 import com.music.violence.data.listentogether.JamEmoji
 import com.music.violence.data.listentogether.JamReaction
 import com.music.violence.data.listentogether.ListenTogether
@@ -35,6 +42,10 @@ import com.music.violence.ui.components.backdrop.backdrops.rememberSnapshotBackd
 import com.music.violence.ui.components.backdrop.backdrops.snapshotBackdropSource
 import com.music.violence.ui.components.isGlassSupported
 import com.music.violence.ui.components.menuBackdropFrost
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.ui.draw.clip
+import com.music.violence.ui.eglass.glassPane
+import com.music.violence.ui.eglass.glassEdge
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +72,26 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
 
+    /** The last history fetched, with the sign-in it belongs to, so a reopened queue draws it at once. */
+    private var lastRecentPlays: Pair<String, List<Song>>? = null
+
+    @Composable
+    override fun rememberRecentPlays(): List<Song>? {
+        // Moves each time a play lands in the account's history.
+        val registered by PlaybackTracker.registeredPlays.collectAsStateWithLifecycle()
+        val cookie = Innertube.cookie ?: return null
+        var songs by remember(cookie) { mutableStateOf(lastRecentPlays?.takeIf { it.first == cookie }?.second) }
+        LaunchedEffect(cookie, registered) {
+            // The shared copy may predate that play.
+            YtMusicRepository.invalidateHistoryCache()
+            YtMusicRepository.history().onSuccess {
+                lastRecentPlays = cookie to it
+                songs = it
+            }
+        }
+        return songs?.ifEmpty { null }
+    }
+
     override val settings: PlayerSettingsSource = object : PlayerSettingsSource {
         override val animatedCanvas get() = AppSettings.animatedCanvas
         override val audioQualityCellular get() = AppSettings.audioQualityCellular
@@ -68,6 +99,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val canvasOverCellular get() = AppSettings.canvasOverCellular
         override val fullBleedArtwork get() = AppSettings.fullBleedArtwork
         override val hideSongStatus get() = AppSettings.hideSongStatus
+        override val hidePlayerHandle get() = AppSettings.hidePlayerHandle
         override val showQueueHistory get() = AppSettings.showQueueHistory
         override val hideVolumeBar get() = AppSettings.hideVolumeBar
         override val hideStatusBar get() = AppSettings.hideStatusBarInPlayer
@@ -212,7 +244,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         }
 
     override fun showMessage(message: String) {
-        main.post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
+        main.post { AppToast.show(app, message, Toast.LENGTH_SHORT) }
     }
 
     override val castState: StateFlow<CastUi> by lazy {
@@ -241,7 +273,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override fun rememberPlayerFrost(): PlayerFrost? {
         if (!isGlassSupported()) return null
         val backdrop = rememberSnapshotBackdrop()
-        return remember(backdrop) { BackdropPlayerFrost(backdrop) }
+        val enhanced = com.music.violence.ui.eglass.enhancedGlass()
+        return remember(backdrop, enhanced) { BackdropPlayerFrost(backdrop, enhanced) }
     }
 
     // The phone is the platform that can turn picked lyrics into a picture: a
@@ -358,7 +391,7 @@ private class MusicStreamVolume(private val context: Context) : SystemVolume {
     }
 }
 
-private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop) : PlayerFrost {
+private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop, private val enhanced: Boolean) : PlayerFrost {
     @Composable
     override fun Modifier.frostSource(): Modifier = snapshotBackdropSource(backdrop)
 
@@ -366,5 +399,14 @@ private class BackdropPlayerFrost(private val backdrop: SnapshotBackdrop) : Play
 
     override fun release() = backdrop.release()
 
-    override fun Modifier.frostPanel(shape: Shape, fill: Color): Modifier = menuBackdropFrost(backdrop, shape, fill)
+    override fun Modifier.frostPanel(shape: Shape, fill: Color): Modifier {
+        // Enhanced Liquid Glass: the player's drawers and popups are the kit's dark surface.
+        if (!enhanced || shape !is CornerBasedShape || !com.music.violence.ui.eglass.glassShaderSupported) {
+            return menuBackdropFrost(backdrop, shape, fill)
+        }
+        val base = com.music.violence.ui.eglass.GlassOpticsPresets.surface(true)
+        val optics = base.copy(tint = fill.copy(alpha = minOf(fill.alpha, 0.66f)), rim = 0.22f, topReflection = 0.04f)
+        val floor = Color(0xFF121214)
+        return glassPane(shape, optics, floor, backdrop).glassEdge(shape, true).clip(shape)
+    }
 }

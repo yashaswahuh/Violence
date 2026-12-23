@@ -363,7 +363,7 @@ object TopPicks {
      * share by position. Only artists with a channel id take part — a card
      * needs the page, and a bare name would need a search to find one.
      */
-    private fun rankArtists(history: List<Song>, local: List<ArtistRef>): List<ArtistRef> {
+    internal fun rankArtists(history: List<Song>, local: List<ArtistRef>): List<ArtistRef> {
         val scores = LinkedHashMap<String, Pair<String, Double>>()
         fun credit(id: String?, name: String, weight: Double) {
             if (id == null || !id.startsWith("UC") || name.isBlank()) return
@@ -452,19 +452,33 @@ object TopPicks {
      * Indian", "Pop romance", …). A shelf naming the listener's own scene
      * wins; two of its playlists are drawn at random and mixed.
      */
-    private suspend fun moodQueue(pick: TopPick): Result<List<Song>> = coroutineScope {
-        val mood = pick.mood ?: return@coroutineScope Result.failure(IllegalStateException("mood card without a mood"))
-        val shelves = YtMusicRepository.moodGenreShelves(TopPickMood.CATEGORY_BROWSE_ID, mood.params)
+    private suspend fun moodQueue(pick: TopPick): Result<List<Song>> {
+        val mood = pick.mood ?: return Result.failure(IllegalStateException("mood card without a mood"))
+        return categoryQueue(TopPickMood.CATEGORY_BROWSE_ID, mood.params, mood.shelfWords, pick.hints, mood.name)
+    }
+
+    /** A genre's station, off its category page: the same mix of its own playlists a mood plays. */
+    suspend fun genreQueue(browseId: String, params: String?): Result<List<Song>> =
+        categoryQueue(browseId, params, emptyList(), regionHints(), browseId)
+
+    private suspend fun categoryQueue(
+        browseId: String,
+        params: String?,
+        shelfWords: List<String>,
+        hints: List<String>,
+        label: String,
+    ): Result<List<Song>> = coroutineScope {
+        val shelves = YtMusicRepository.moodGenreShelves(browseId, params)
             .getOrElse { return@coroutineScope Result.failure(it) }
         val playlists = { shelf: HomeShelf -> shelf.items.filter { it.browseId?.startsWith("VL") == true } }
         val candidates = shelves.filter { playlists(it).isNotEmpty() }
         val score = { shelf: HomeShelf ->
             val title = shelf.title.lowercase(Locale.ROOT)
-            2 * mood.shelfWords.count { it in title } + pick.hints.count { it.isNotBlank() && it in title }
+            2 * shelfWords.count { it in title } + hints.count { it.isNotBlank() && it in title }
         }
         val best = candidates.maxOfOrNull(score)
-            ?: return@coroutineScope Result.failure(IllegalStateException("no playlists for $mood"))
-        // With no scene in common, any shelf of the mood will do.
+            ?: return@coroutineScope Result.failure(IllegalStateException("no playlists for $label"))
+        // With no scene in common, any shelf of the category will do.
         val shelf = candidates.filter { score(it) == best }.random()
         val chosen = playlists(shelf).take(6).shuffled().take(MOOD_PLAYLISTS)
         val songs = chosen.map { item ->
@@ -481,7 +495,7 @@ object TopPicks {
             .distinctBy { it.videoId }
             .shuffled()
             .take(MOOD_QUEUE)
-        if (songs.isEmpty()) Result.failure(IllegalStateException("$mood playlists were empty"))
+        if (songs.isEmpty()) Result.failure(IllegalStateException("$label playlists were empty"))
         else Result.success(songs)
     }
 

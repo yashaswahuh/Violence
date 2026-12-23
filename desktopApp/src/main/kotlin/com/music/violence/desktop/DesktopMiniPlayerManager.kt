@@ -2,6 +2,8 @@ package com.music.violence.desktop
 
 import com.music.violence.data.lyrics.LyricLine
 import com.music.violence.data.model.Song
+import com.music.violence.ui.violencestyle.AccentTokens
+import com.music.violence.ui.violencestyle.ViolencePixelfall
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,9 +48,15 @@ internal object DesktopMiniPlayerManager {
     val durationMs = MutableStateFlow(0L)
     val activeLyricText = MutableStateFlow<String?>(null)
     val isLiked = MutableStateFlow(false)
+    val styleTokens = MutableStateFlow<AccentTokens?>(null)
+    val pixelfallState = MutableStateFlow<ViolencePixelfall?>(null)
 
     @Volatile
     private var cachedLyricLines: List<LyricLine> = emptyList()
+
+    @Volatile
+    var lyricSongId: String? = null
+        private set
 
     var onPlayPause: () -> Unit = {}
     var onNext: () -> Unit = {}
@@ -80,20 +88,31 @@ internal object DesktopMiniPlayerManager {
         if (_isMiniMode.value == enabled) return
         _isMiniMode.value = enabled
         persistence.saveBoolean(KEY_MINI_MODE, enabled)
-        if (!enabled) {
+        if (enabled) {
+            DesktopArtworkCache.trimMemory(8L * 1024 * 1024)
+        } else {
             DesktopWindowVisibility.show()
         }
     }
 
     fun updatePlayback(song: Song?, playing: Boolean, pos: Long, dur: Long) {
+        val songChanged = song?.videoId != currentSong.value?.videoId
         currentSong.value = song
         isPlaying.value = playing
         positionMs.value = pos
         durationMs.value = dur
+        if (songChanged) {
+            cachedLyricLines = emptyList()
+            _lyricLines.value = emptyList()
+            activeLyricText.value = null
+            _activeLyricIndex.value = -1
+            lyricSongId = null
+        }
         updateActiveLyric(pos)
     }
 
-    fun setLyrics(lines: List<LyricLine>, currentPosMs: Long) {
+    fun setLyrics(lines: List<LyricLine>, currentPosMs: Long, songId: String? = currentSong.value?.videoId) {
+        lyricSongId = songId
         cachedLyricLines = lines
         _lyricLines.value = lines
         updateActiveLyric(currentPosMs)

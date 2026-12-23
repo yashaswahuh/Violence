@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Run on Linux servers: Windows line endings would break them.
+*.sh text eol=lf
+backend/deploy/** text eol=lf

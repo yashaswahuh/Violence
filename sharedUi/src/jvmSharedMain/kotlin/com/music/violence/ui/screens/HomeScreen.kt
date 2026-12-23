@@ -11,6 +11,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import com.music.violence.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -101,6 +103,11 @@ import com.music.violence.ui.components.thumbnailBorder
 import com.music.violence.ui.components.trackColumnWidth
 import com.music.violence.ui.player.MeshGradientBackground
 import com.music.violence.ui.player.MeshPalette
+import com.music.violence.ui.effects.BlurText
+import com.music.violence.ui.effects.LocalUiEffects
+import com.music.violence.ui.effects.SplitText
+import com.music.violence.ui.effects.pixelCard
+import com.music.violence.ui.effects.spotlightCard
 
 /** How far the Listen now heading and feed sit above the shared top inset. */
 private val HOME_TITLE_LIFT = 28.dp
@@ -169,6 +176,8 @@ fun HomeScreen(
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     /** Find Your Mood's Show all: every mood and activity. */
     onMoodsShowAll: () -> Unit = {},
+    /** Recents' See all: full listening history. */
+    onRecentsShowAll: (() -> Unit)? = null,
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
 ) {
@@ -255,6 +264,7 @@ fun HomeScreen(
                         shelves = state.data,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
+                        onRecentsShowAll = onRecentsShowAll,
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
@@ -303,6 +313,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     firstIsHero: Boolean = true,
     onMoodClick: ((TopPickMood, String) -> Unit)? = null,
     onMoodsShowAll: () -> Unit = {},
+    onRecentsShowAll: (() -> Unit)? = null,
 ) {
     shelves.forEachIndexed { index, shelf ->
         // Find Your Mood follows the lead shelf, as on Apple Music's Home.
@@ -322,6 +333,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
                     onItemLongPress = onItemLongPress,
                     currentSong = currentSong,
                     isPlaying = isPlaying,
+                    onShowAll = onRecentsShowAll.takeIf { shelf.title.equals(RECENTS_TITLE, ignoreCase = true) },
                 )
             } else if (index == 0 && firstIsHero && shelf.layout == ShelfLayout.CARDS) {
                 HeroShelf(
@@ -352,9 +364,14 @@ private fun RecentShelf(
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
+    onShowAll: (() -> Unit)? = null,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
-        RecentSectionHeader(title = localizeShelfTitle(shelf.title), subtitle = localizeShelfSubtitle(shelf.subtitle))
+        SectionHeader(
+            title = shelf.title,
+            subtitle = shelf.subtitle,
+            onShowAll = onShowAll,
+        )
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         BoxWithConstraints {
             val columnWidth = trackColumnWidth(maxWidth)
@@ -509,7 +526,7 @@ fun CompactTrackRow(
 private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp)) {
         // The name as a wide-tracked wordmark in text (it was the ic_logo image).
-        Text(
+        SplitText(
             text = "VIOLENCE",
             style = MaterialTheme.typography.titleLarge.copy(
                 fontSize = 26.sp,
@@ -518,6 +535,7 @@ private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
             ),
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
+            enabled = LocalUiEffects.current.splitText,
             modifier = Modifier.padding(bottom = 14.dp),
         )
         // "Listen now" is hidden for now; the wordmark above stays.
@@ -553,12 +571,13 @@ internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(
+            BlurText(
                 text = displayTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                enabled = LocalUiEffects.current.blurText,
             )
             if (displaySubtitle.isNotBlank()) {
                 Text(
@@ -801,6 +820,7 @@ private fun HeroCard(
     isPlaying: Boolean = false,
 ) {
     val violence = LocalViolenceShared.current
+    val effects = LocalUiEffects.current
     val cardShape = RoundedCornerShape(if (violence != null) ViolenceHeroCornerDp else 18.dp)
     Box(
         modifier = modifier
@@ -809,6 +829,8 @@ private fun HeroCard(
             .thumbnailBorder(cardShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .violenceCardRim(violence, false, cardShape)
+            .pixelCard(enabled = effects.pixelCard, accent = violence?.accent ?: MaterialTheme.colorScheme.primary)
+            .spotlightCard(enabled = effects.spotlightCard)
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress),
     ) {
@@ -1084,6 +1106,40 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
     }
 }
 
+/**
+ * A pin on a card's cover. [pinned] fills it with the accent; with [onToggle] it is a button, as on a
+ * Library "Show all" page, and without it only a mark.
+ */
+internal data class CoverPin(val pinned: Boolean, val onToggle: (() -> Unit)? = null)
+
+@Composable
+private fun CoverPinChip(pin: CoverPin, modifier: Modifier = Modifier) {
+    val toggle = pin.onToggle
+    val label = stringResource(if (pin.pinned) Res.string.unpin else Res.string.pin)
+    // The padding is inside the click, so the target is a finger wide while the disc stays small.
+    Box(
+        modifier
+            .then(if (toggle != null) Modifier.clickable(onClickLabel = label, onClick = toggle) else Modifier)
+            .padding(7.dp),
+    ) {
+        Box(
+            Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(if (pin.pinned) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.55f))
+                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PushPin,
+                contentDescription = label,
+                tint = if (pin.pinned) MaterialTheme.colorScheme.onPrimary else Color.White,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ShelfCard(
@@ -1095,74 +1151,80 @@ internal fun ShelfCard(
     isPinned: Boolean = false,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    /** The redesigned Library's pin mark, on the cover itself. */
+    coverPin: CoverPin? = null,
 ) {
     Column(
         modifier = modifier
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress)
             .contextClick(onLongPress),
     ) {
-        when (item.browseId) {
-            "local:downloads" -> {
-                val palette = remember { MeshPalette(listOf(Color(0xFF1E3C72), Color(0xFF2A5298))) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    MeshGradientBackground(
-                        palette = palette,
-                        trackKey = "local:downloads",
-                        continuous = true,
-                        blurRadius = 24.dp,
-                    )
-                    Icon(
-                        imageVector = ViolenceIcons.Download,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(40.dp),
-                    )
+        Box {
+            when (item.browseId) {
+                "local:downloads" -> {
+                    val palette = remember { MeshPalette(listOf(Color(0xFF1E3C72), Color(0xFF2A5298))) }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MeshGradientBackground(
+                            palette = palette,
+                            trackKey = "local:downloads",
+                            continuous = true,
+                            blurRadius = 24.dp,
+                        )
+                        Icon(
+                            imageVector = ViolenceIcons.Download,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+                "local:all" -> ServiceCard(
+                    colors = listOf(Color(0xFF134E5E), Color(0xFF71B280)),
+                    trackKey = "local:all",
+                    icon = Icons.Rounded.LibraryMusic,
+                )
+                "local:cache" -> ServiceCard(
+                    colors = listOf(Color(0xFF42275A), Color(0xFF734B6D)),
+                    trackKey = "local:cache",
+                    icon = Icons.Rounded.Cached,
+                )
+                "local:webdav" -> ServiceCard(
+                    colors = listOf(Color(0xFF3A1C71), Color(0xFFD76D77)),
+                    trackKey = "local:webdav",
+                    icon = Icons.Rounded.Folder,
+                )
+                "local:smb" -> ServiceCard(
+                    colors = listOf(Color(0xFF0F2027), Color(0xFF2C5364)),
+                    trackKey = "local:smb",
+                    icon = Icons.Rounded.Storage,
+                )
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .thumbnailBorder(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .spotlightCard(enabled = LocalUiEffects.current.spotlightCard),
+                    ) {
+                        AsyncImage(
+                            model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
+                    }
                 }
             }
-            "local:all" -> ServiceCard(
-                colors = listOf(Color(0xFF134E5E), Color(0xFF71B280)),
-                trackKey = "local:all",
-                icon = Icons.Rounded.LibraryMusic,
-            )
-            "local:cache" -> ServiceCard(
-                colors = listOf(Color(0xFF42275A), Color(0xFF734B6D)),
-                trackKey = "local:cache",
-                icon = Icons.Rounded.Cached,
-            )
-            "local:webdav" -> ServiceCard(
-                colors = listOf(Color(0xFF3A1C71), Color(0xFFD76D77)),
-                trackKey = "local:webdav",
-                icon = Icons.Rounded.Folder,
-            )
-            "local:smb" -> ServiceCard(
-                colors = listOf(Color(0xFF0F2027), Color(0xFF2C5364)),
-                trackKey = "local:smb",
-                icon = Icons.Rounded.Storage,
-            )
-            else -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .thumbnailBorder(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    AsyncImage(
-                        model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
-                }
-            }
+            coverPin?.let { CoverPinChip(it, Modifier.align(Alignment.TopEnd)) }
         }
         Spacer(Modifier.height(10.dp))
         Row(

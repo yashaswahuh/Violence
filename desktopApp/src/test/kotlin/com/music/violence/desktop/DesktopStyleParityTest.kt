@@ -25,34 +25,63 @@ import kotlin.test.assertTrue
 
 class DesktopStyleParityTest {
 
-    @Test
-    fun `desktop appearance settings default to style off`() {
-        // By default, violenceStyleEnabled must be false (100% OFF parity)
-        val style = DesktopAppearanceSettings.currentStyleState()
-        assertFalse(style.enabled, "Violence style must be disabled by default")
-        assertEquals(StyleState.DISABLED, style)
-    }
-
-    @Test
-    fun `enabling violence style builds active style state with defaults`() {
-        DesktopAppearanceSettings.setViolenceStyleEnabled(true)
+    private inline fun withSavedStylePrefs(block: () -> Unit) {
+        val prevStyle = DesktopAppearanceSettings.violenceStyleEnabled.value
+        val prevPixelfall = DesktopAppearanceSettings.pixelfall.value
         try {
-            val style = DesktopAppearanceSettings.currentStyleState()
-            assertTrue(style.enabled)
-            assertEquals(DesktopAppearanceSettings.styleBackground.value, style.background)
-            assertEquals(DesktopAppearanceSettings.styleMotion.value, style.motion)
-            assertEquals(DesktopAppearanceSettings.styleIntensity.value, style.intensity)
-            assertEquals(DesktopAppearanceSettings.styleAccentSource.value, style.accentSource)
-            assertEquals(DesktopAppearanceSettings.styleCustomColor.value, style.customColor)
-            assertEquals(DesktopAppearanceSettings.styleHeadingFont.value, style.headingFont)
+            block()
         } finally {
-            // Restore default OFF state
-            DesktopAppearanceSettings.setViolenceStyleEnabled(false)
+            DesktopAppearanceSettings.setViolenceStyleEnabled(prevStyle)
+            DesktopAppearanceSettings.setPixelfall(prevPixelfall)
         }
     }
 
     @Test
-    fun `customizing style options persists and reflects in currentStyleState`() {
+    fun `desktop appearance settings default to style off and pixelfall on`() {
+        val style = DesktopAppearanceSettings.currentStyleState()
+        assertFalse(style.enabled, "Violence style must be disabled by default")
+        assertTrue(style.pixelfall, "Pixelfall must be enabled by default")
+    }
+
+    @Test
+    fun `pixelfall works independently of violence style toggle`() = withSavedStylePrefs {
+        DesktopAppearanceSettings.setViolenceStyleEnabled(false)
+        DesktopAppearanceSettings.setPixelfall(true)
+        val style = DesktopAppearanceSettings.currentStyleState()
+        assertFalse(style.enabled, "Violence style must stay off when only Pixelfall is enabled")
+        assertTrue(style.pixelfall, "Pixelfall flag must reflect in currentStyleState")
+
+        DesktopAppearanceSettings.setPixelfall(false)
+        assertEquals(StyleState.DISABLED, DesktopAppearanceSettings.currentStyleState())
+    }
+
+    @Test
+    fun `only one of violence style and pixelfall is ever on`() = withSavedStylePrefs {
+        DesktopAppearanceSettings.setViolenceStyleEnabled(true)
+        DesktopAppearanceSettings.setPixelfall(true)
+        assertFalse(DesktopAppearanceSettings.currentStyleState().enabled, "Pixelfall must turn the style off")
+        assertTrue(DesktopAppearanceSettings.currentStyleState().pixelfall)
+
+        DesktopAppearanceSettings.setViolenceStyleEnabled(true)
+        assertTrue(DesktopAppearanceSettings.currentStyleState().enabled)
+        assertFalse(DesktopAppearanceSettings.currentStyleState().pixelfall, "The style must turn Pixelfall off")
+    }
+
+    @Test
+    fun `enabling violence style builds active style state with defaults`() = withSavedStylePrefs {
+        DesktopAppearanceSettings.setViolenceStyleEnabled(true)
+        val style = DesktopAppearanceSettings.currentStyleState()
+        assertTrue(style.enabled)
+        assertEquals(DesktopAppearanceSettings.styleBackground.value, style.background)
+        assertEquals(DesktopAppearanceSettings.styleMotion.value, style.motion)
+        assertEquals(DesktopAppearanceSettings.styleIntensity.value, style.intensity)
+        assertEquals(DesktopAppearanceSettings.styleAccentSource.value, style.accentSource)
+        assertEquals(DesktopAppearanceSettings.styleCustomColor.value, style.customColor)
+        assertEquals(DesktopAppearanceSettings.styleHeadingFont.value, style.headingFont)
+    }
+
+    @Test
+    fun `customizing style options persists and reflects in currentStyleState`() = withSavedStylePrefs {
         DesktopAppearanceSettings.setViolenceStyleEnabled(true)
         try {
             DesktopAppearanceSettings.setStyleBackground(StyleBackground.HAZE)
@@ -66,12 +95,10 @@ class DesktopStyleParityTest {
             assertEquals(StyleIntensity.HIGH, style.intensity)
             assertEquals(StyleHeadingFont.CORMORANT_GARAMOND, style.headingFont)
         } finally {
-            // Reset to defaults
             DesktopAppearanceSettings.setStyleBackground(StyleDefaults.BACKGROUND)
             DesktopAppearanceSettings.setStyleMotion(StyleDefaults.MOTION)
             DesktopAppearanceSettings.setStyleIntensity(StyleDefaults.INTENSITY)
             DesktopAppearanceSettings.setStyleHeadingFont(StyleDefaults.HEADING_FONT)
-            DesktopAppearanceSettings.setViolenceStyleEnabled(false)
         }
     }
 
@@ -130,6 +157,24 @@ class DesktopStyleParityTest {
         assertEquals(0f, ViolenceScrim.alphaAt(ViolenceScrim.START))
         assertEquals(ViolenceScrim.MID_ALPHA, ViolenceScrim.alphaAt(ViolenceScrim.MID), 0.01f)
         assertEquals(ViolenceScrim.END_ALPHA, ViolenceScrim.alphaAt(1f), 0.01f)
+    }
+
+    @Test
+    fun `disabling liquid glass disables enhanced liquid glass`() {
+        val prevLiquid = DesktopAppearanceSettings.liquidGlass.value
+        val prevEnhanced = DesktopAppearanceSettings.enhancedLiquidGlass.value
+        try {
+            DesktopAppearanceSettings.setLiquidGlass(true)
+            DesktopAppearanceSettings.setEnhancedLiquidGlass(true)
+            assertTrue(DesktopAppearanceSettings.enhancedLiquidGlass.value)
+
+            DesktopAppearanceSettings.setLiquidGlass(false)
+            assertFalse(DesktopAppearanceSettings.liquidGlass.value)
+            assertFalse(DesktopAppearanceSettings.enhancedLiquidGlass.value)
+        } finally {
+            DesktopAppearanceSettings.setLiquidGlass(prevLiquid)
+            DesktopAppearanceSettings.setEnhancedLiquidGlass(prevEnhanced)
+        }
     }
 }
 

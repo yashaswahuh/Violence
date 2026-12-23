@@ -145,6 +145,7 @@ fun QueueSidePanel(
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onClear: () -> Unit,
+    onPlayRecent: (Song) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     InlineQueue(
@@ -156,6 +157,7 @@ fun QueueSidePanel(
         onRemove = onRemove,
         onMove = onMove,
         onClear = onClear,
+        onPlayRecent = onPlayRecent,
         modifier = modifier,
     )
 }

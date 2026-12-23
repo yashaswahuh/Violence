@@ -198,4 +198,14 @@
     <string name="search_library_empty">ローカル音楽フォルダ内の曲を検索します。</string>
     <string name="search_library_hint">曲・アーティスト・アルバム</string>
     <string name="search_library_no_results">ローカル音楽に「%1$s」に一致するものはありません。</string>
+    <string name="radio">ラジオ</string>
+    <string name="radio_mixes">あなたへのミックス</string>
+    <string name="radio_artist_stations">アーティストステーション</string>
+    <string name="radio_artist_label">%1$s ラジオ</string>
+    <string name="radio_song_stations">最近再生した曲から</string>
+    <string name="radio_genre_stations">ジャンルステーション</string>
+    <string name="radio_sign_in">YouTube Music にログインすると、再生履歴に合わせたステーションが使えます</string>
+    <string name="pin">ピン留め</string>
+    <string name="unpin">ピン留めを解除</string>
+    <string name="library_no_playlists">プレイリストはまだありません。上の「+」から作成またはインポートできます。</string>
 </resources>

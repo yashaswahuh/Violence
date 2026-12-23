@@ -198,4 +198,14 @@
     <string name="search_library_empty">Durchsuche die Songs in deinem Ordner für lokale Musik.</string>
     <string name="search_library_hint">Songs, Künstler und Alben</string>
     <string name="search_library_no_results">Nichts in der lokalen Musik passt zu „%1$s“.</string>
+    <string name="radio">Radio</string>
+    <string name="radio_mixes">Mixe für dich</string>
+    <string name="radio_artist_stations">Künstlersender</string>
+    <string name="radio_artist_label">%1$s Radio</string>
+    <string name="radio_song_stations">Aus deinen letzten Titeln</string>
+    <string name="radio_genre_stations">Genresender</string>
+    <string name="radio_sign_in">Melde dich bei YouTube Music an, um Sender aus deinem Hörverlauf zu bekommen</string>
+    <string name="pin">Anheften</string>
+    <string name="unpin">Lösen</string>
+    <string name="library_no_playlists">Noch keine Playlists. Tippe oben auf +, um eine zu erstellen oder zu importieren.</string>
 </resources>
